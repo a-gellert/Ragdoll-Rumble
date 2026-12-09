@@ -8,8 +8,7 @@ local MOVE_SPEED = 2.6
 local BOUND = 9
 
 -- turning
-local TURN_K = 10
-local TURN_RATE = 6
+local TURN_RATE = 3
 
 -- vertical / airborne
 local GRAVITY = 20
@@ -19,9 +18,9 @@ local HEIGHT_MAX = 5
 
 -- gait
 local WALK_AMP = 0.4
-local HIP_KP = 400
-local HIP_KD = 28
-local HIP_MAX = 90
+local HIP_KP = 300
+local HIP_KD = 25
+local HIP_MAX = 45
 local ARM_AMP = 0.3
 local ARM_KP = 18
 local ARM_KD = 4
@@ -29,11 +28,11 @@ local ARM_MAX = 10
 local GAIT_BLEND = 8
 
 -- grab
-local GRAB_RANGE = 1.5
+local GRAB_RANGE = 1.1
 local GRAB_POSE = 1.0
-local GRAB_KP = 140
-local GRAB_KD = 14
-local GRAB_MAX = 70
+local GRAB_KP = 20
+local GRAB_KD = 5
+local GRAB_MAX = 14
 local THROW_SPEED = 9
 local THROW_UP = 4
 
@@ -43,7 +42,7 @@ local function body(name)
 	return bullet3d.get_rigid_body("/" .. name .. "#co")
 end
 
-local function cone(a, b, fa, fb, swing, twist)
+local function link(a, b, fa, fb, swing, twist)
 	local c = bullet3d.constraint.create_cone_twist(a, b, {
 		frame_a_position = fa,
 		frame_a_rotation = vmath.quat_rotation_z(math.rad(90)),
@@ -51,7 +50,7 @@ local function cone(a, b, fa, fb, swing, twist)
 		frame_b_rotation = vmath.quat_rotation_z(math.rad(90)),
 		collide_connected = false,
 	})
-	bullet3d.constraint.set_cone_twist_limits(c, swing, swing, twist, 0.9, 0.1, 1.0)
+	bullet3d.constraint.set_cone_twist_limits(c, swing, swing, twist, 1.0, 0.5, 1.0)
 	return c
 end
 
@@ -83,6 +82,8 @@ local function swing(name, dir, axis, target, kp, kd, max_torque)
 	local w = vmath.dot(bullet3d.rigid_body.get_angular_velocity(b), axis)
 	-- positive rotation around `axis` moves the limb backwards, so the sign flips
 	local torque = clamp(kp * (pitch - target) - kd * w, -max_torque, max_torque)
+	-- torques accumulate until cleared; without this the motor ramps up every step
+	bullet3d.rigid_body.clear_forces(b)
 	bullet3d.rigid_body.apply_torque(b, axis * torque)
 end
 
@@ -121,19 +122,22 @@ function init(self)
 	end
 
 	self.constraints = {}
-	table.insert(self.constraints, cone(self.bodies.torso, self.bodies.head,
-		vmath.vector3(0, 0.5, 0), vmath.vector3(0, -0.21, 0), 0.0, 0.0))
-	table.insert(self.constraints, cone(self.bodies.torso, self.bodies.arm_l,
-		vmath.vector3(-0.35, 0.5, 0), vmath.vector3(0.08, 0.4, 0), 0.7, 0.35))
-	table.insert(self.constraints, cone(self.bodies.torso, self.bodies.arm_r,
-		vmath.vector3(0.35, 0.5, 0), vmath.vector3(-0.08, 0.4, 0), 1.2, 0.5))
-	table.insert(self.constraints, cone(self.bodies.torso, self.bodies.leg_l,
-		vmath.vector3(-0.18, -0.5, 0), vmath.vector3(0, 0.6, 0), 0.55, 0.2))
-	table.insert(self.constraints, cone(self.bodies.torso, self.bodies.leg_r,
-		vmath.vector3(0.18, -0.5, 0), vmath.vector3(0, 0.6, 0), 0.55, 0.2))
+	-- head: welded
+	table.insert(self.constraints, link(self.bodies.torso, self.bodies.head,
+		vmath.vector3(0, 0.5, 0), vmath.vector3(0, -0.21, 0), 0, 0, 0))
+	-- shoulders: fore/aft, yaw and sideways swing
+	table.insert(self.constraints, link(self.bodies.torso, self.bodies.arm_l,
+		vmath.vector3(-0.35, 0.5, 0), vmath.vector3(0.08, 0.4, 0), 1.2, 0.6, 1.2))
+	table.insert(self.constraints, link(self.bodies.torso, self.bodies.arm_r,
+		vmath.vector3(0.35, 0.5, 0), vmath.vector3(-0.08, 0.4, 0), 1.2, 0.6, 1.2))
+	-- hips
+	table.insert(self.constraints, link(self.bodies.torso, self.bodies.leg_l,
+		vmath.vector3(-0.18, -0.5, 0), vmath.vector3(0, 0.6, 0), 0.6, 0.2, 0.2))
+	table.insert(self.constraints, link(self.bodies.torso, self.bodies.leg_r,
+		vmath.vector3(0.18, -0.5, 0), vmath.vector3(0, 0.6, 0), 0.6, 0.2, 0.2))
 	if self.dummy and self.dummy_head then
-		table.insert(self.constraints, cone(self.dummy, self.dummy_head,
-			vmath.vector3(0, 0.35, 0), vmath.vector3(0, -0.15, 0), 0.0, 0.0))
+		table.insert(self.constraints, link(self.dummy, self.dummy_head,
+			vmath.vector3(0, 0.35, 0), vmath.vector3(0, -0.15, 0), 0, 0, 0))
 	end
 
 	-- legs are driven now, so they must not be over-damped
@@ -152,19 +156,36 @@ function init(self)
 		end
 	end
 
+	-- a sleeping limb stays behind while the torso moves, then snaps: keep all awake
+	for _, name in ipairs(PARTS) do
+		local b = self.bodies[name]
+		if b and bullet3d.rigid_body.is_valid(b) then
+			bullet3d.collision_object.force_activation_state(b,
+				bullet3d.collision_object.DISABLE_DEACTIVATION)
+		end
+	end
+	for _, name in ipairs(DUMMY) do
+		local b = body(name)
+		if b and bullet3d.rigid_body.is_valid(b) then
+			bullet3d.collision_object.force_activation_state(b,
+				bullet3d.collision_object.DISABLE_DEACTIVATION)
+		end
+	end
+
 	local torso = self.bodies.torso
 	if torso and bullet3d.rigid_body.is_valid(torso) then
 		bullet3d.rigid_body.set_gravity(torso, vmath.vector3(0, 0, 0))
-		-- only yaw is allowed; x/z stay locked so the puppet cannot tumble
-		bullet3d.rigid_body.set_angular_factor(torso, vmath.vector3(0, 1, 0))
+		-- rotation stays fully locked; turning is applied to the transform
+		bullet3d.rigid_body.set_angular_factor(torso, vmath.vector3(0, 0, 0))
 		bullet3d.rigid_body.set_linear_damping(torso, 0.0)
-		bullet3d.rigid_body.set_angular_damping(torso, 0.1)
+		bullet3d.rigid_body.set_angular_damping(torso, 1.0)
 	end
 
 	self.vy = 0
 	self.airborne = false
 	self.phase = 0
 	self.gait = 0
+	self.yaw = 0
 	self.move = vmath.vector3(0, 0, 0)
 	self.grab = nil
 	self.target = nil
@@ -181,8 +202,9 @@ local function release(self, throw)
 	self.target = nil
 	if throw and t and bullet3d.rigid_body.is_valid(t) then
 		local f = self.fwd
+		local m = bullet3d.rigid_body.get_mass(t)
 		bullet3d.rigid_body.apply_central_impulse(t,
-			vmath.vector3(f.x * THROW_SPEED, THROW_UP, f.z * THROW_SPEED) * 3)
+			vmath.vector3(f.x * THROW_SPEED, THROW_UP, f.z * THROW_SPEED) * m)
 	end
 end
 
@@ -202,12 +224,18 @@ local function try_grab(self)
 
 	local hand = hand_position()
 	local tp = bullet3d.collision_object.get_position(t)
-	if vmath.length(hand - tp) > GRAB_RANGE then
+	local tq = bullet3d.collision_object.get_rotation(t)
+
+	-- grab the nearest point on the body, not a point in thin air behind it
+	local rel = vmath.rotate(quat_inv(tq), hand - tp)
+	local pivot = vmath.vector3(
+		clamp(rel.x, -0.24, 0.24),
+		clamp(rel.y, -0.37, 0.37),
+		clamp(rel.z, -0.17, 0.17))
+	local reach = vmath.length(rel - pivot)
+	if reach > GRAB_RANGE then
 		return
 	end
-
-	local tq = bullet3d.collision_object.get_rotation(t)
-	local pivot = vmath.rotate(quat_inv(tq), hand - tp)
 
 	self.grab = bullet3d.constraint.create_point_to_point(arm, t, {
 		pivot_a = vmath.vector3(0, -0.4, 0),
@@ -244,14 +272,11 @@ local function reset(self)
 	self.airborne = false
 	self.phase = 0
 	self.gait = 0
+	self.yaw = 0
 	self.move = vmath.vector3(0, 0, 0)
 end
 
 function fixed_update(self, dt)
-	self.dbg = (self.dbg or 0) + 1
-	if self.dbg % 60 == 0 then
-		print("dummy", go.get_world_position("/dummy_body"), "body", tostring(self.dummy))
-	end
 	local torso = self.bodies.torso
 	if not torso or not bullet3d.rigid_body.is_valid(torso) then
 		return
@@ -260,18 +285,17 @@ function fixed_update(self, dt)
 	local moving = self.move.x ~= 0 or self.move.z ~= 0
 
 	-- turn the whole puppet towards the movement direction
-	local f = forward()
-	self.fwd = f
 	if moving then
 		local wish = vmath.normalize(vmath.vector3(self.move.x, 0, self.move.z))
 		local want = math.atan2(-wish.x, -wish.z)
-		local have = math.atan2(-f.x, -f.z)
-		local err = (want - have + math.pi) % (2 * math.pi) - math.pi
-		bullet3d.rigid_body.set_angular_velocity(torso,
-			vmath.vector3(0, clamp(err * TURN_K, -TURN_RATE, TURN_RATE), 0))
-	else
-		bullet3d.rigid_body.set_angular_velocity(torso, vmath.vector3(0, 0, 0))
+		local diff = (want - self.yaw + math.pi) % (2 * math.pi) - math.pi
+		if math.abs(diff) > 1e-4 then
+			self.yaw = self.yaw + clamp(diff, -TURN_RATE * dt, TURN_RATE * dt)
+			go.set_rotation(vmath.quat_rotation_y(self.yaw), "/torso")
+		end
 	end
+	local f = forward()
+	self.fwd = f
 
 	-- limbs swing along the body axis, so the step always goes "forward"
 	local axis = vmath.vector3(f.z, 0, -f.x)

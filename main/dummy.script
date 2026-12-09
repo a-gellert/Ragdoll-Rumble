@@ -1,0 +1,3 @@
+-- Keeps the dummy's collision object in the physics update.
+function init(self)
+end

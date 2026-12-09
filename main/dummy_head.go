@@ -1,7 +1,7 @@
 embedded_components {
   id: "model"
   type: "model"
-  data: "mesh: \"/builtins/assets/gltf/cube.gltf\"\nname: \"dummy_head\"\nmaterials {\n  name: \"default\"\n  material: \"/builtins/materials/model.material\"\n  textures {\n    sampler: \"tex0\"\n    texture: \"/assets/textures/dark.png\"\n  }\n}\n"
+  data: "mesh: \"/builtins/assets/gltf/cube.gltf\"\nname: \"dummy_head\"\nmaterials {\n  name: \"default\"\n  material: \"/assets/materials/prop.material\"\n  textures {\n    sampler: \"tex0\"\n    texture: \"/assets/textures/dark.png\"\n  }\n}\n"
 }
 embedded_components {
   id: "co"
