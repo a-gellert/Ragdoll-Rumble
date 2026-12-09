@@ -1,0 +1,14 @@
+#version 140
+
+in highp vec4 position;
+
+uniform vs_uniforms
+{
+    highp mat4 mtx_world;
+    highp mat4 mtx_light;
+};
+
+void main()
+{
+    gl_Position = mtx_light * mtx_world * vec4(position.xyz, 1.0);
+}

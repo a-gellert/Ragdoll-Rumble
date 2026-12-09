@@ -1,0 +1,69 @@
+-- Loads the game collection through a proxy so it can be paused and slowed
+-- down (knockout slow-motion) while the hud keeps running at full speed.
+local S = require "game.state"
+
+function init(self)
+	msg.post(".", "acquire_input_focus")
+	msg.post("#game", "load")
+	self.slow_t = 0
+	self.paused = false
+	-- test hook: --config=rr.speed=3 runs the whole game faster (smoke runs)
+	self.speed = sys.get_config_number("rr.speed", 1)
+end
+
+local function apply(self)
+	local factor = S.fast and 2.2 or 1
+	if self.paused then
+		factor = 0
+	elseif self.slow_t > 0 then
+		factor = self.slow_factor
+	end
+	factor = factor * self.speed
+	if factor ~= self.factor then
+		self.factor = factor
+		msg.post("#game", "set_time_step", { factor = factor, mode = 0 })
+	end
+end
+
+function update(self, dt)
+	-- pause lives here: the game collection gets no updates while its time step is 0
+	local req = S.request
+	if req and S.paused and (req.resume or req.menu or req.again) then
+		S.paused = false
+		self.paused = false
+		apply(self)
+		if req.resume then
+			S.request = nil
+		end
+	end
+	if self.slow_t > 0 then
+		self.slow_t = self.slow_t - dt
+	end
+	apply(self)
+end
+
+function on_message(self, message_id, message, sender)
+	if message_id == hash("proxy_loaded") then
+		msg.post(sender, "enable")
+		self.factor = 1
+	elseif message_id == hash("slowmo") then
+		self.slow_factor = message.factor
+		self.slow_t = message.time
+		apply(self)
+	elseif message_id == hash("pause") then
+		self.paused = message.on
+		apply(self)
+	end
+end
+
+function on_input(self, action_id, action)
+	if action_id == hash("pause") and action.pressed then
+		if S.phase == "match_end" then
+			S.request = { menu = true }
+		elseif S.phase == "fight" or S.phase == "intro" or S.phase == "round_end" then
+			S.paused = not S.paused
+			self.paused = S.paused
+			apply(self)
+		end
+	end
+end

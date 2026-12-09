@@ -1,44 +1,28 @@
-key_trigger {
-  input: KEY_W
-  action: "forward"
-}
-key_trigger {
-  input: KEY_S
-  action: "back"
-}
-key_trigger {
-  input: KEY_A
-  action: "left"
-}
-key_trigger {
-  input: KEY_D
-  action: "right"
-}
-key_trigger {
-  input: KEY_SPACE
-  action: "jump"
-}
-key_trigger {
-  input: KEY_R
-  action: "reset"
-}
-key_trigger {
-  input: KEY_E
-  action: "grab"
-}
-key_trigger {
-  input: KEY_UP
-  action: "forward"
-}
-key_trigger {
-  input: KEY_DOWN
-  action: "back"
-}
-key_trigger {
-  input: KEY_LEFT
-  action: "left"
-}
-key_trigger {
-  input: KEY_RIGHT
-  action: "right"
-}
+key_trigger { input: KEY_W action: "p1_up" }
+key_trigger { input: KEY_S action: "p1_down" }
+key_trigger { input: KEY_A action: "p1_left" }
+key_trigger { input: KEY_D action: "p1_right" }
+key_trigger { input: KEY_SPACE action: "p1_jump" }
+key_trigger { input: KEY_F action: "p1_punch" }
+key_trigger { input: KEY_J action: "p1_punch" }
+key_trigger { input: KEY_E action: "p1_grab" }
+key_trigger { input: KEY_K action: "p1_grab" }
+key_trigger { input: KEY_UP action: "p2_up" }
+key_trigger { input: KEY_DOWN action: "p2_down" }
+key_trigger { input: KEY_LEFT action: "p2_left" }
+key_trigger { input: KEY_RIGHT action: "p2_right" }
+key_trigger { input: KEY_ENTER action: "p2_jump" }
+key_trigger { input: KEY_PERIOD action: "p2_punch" }
+key_trigger { input: KEY_KP_1 action: "p2_punch" }
+key_trigger { input: KEY_SLASH action: "p2_grab" }
+key_trigger { input: KEY_KP_2 action: "p2_grab" }
+key_trigger { input: KEY_KP_0 action: "p2_jump" }
+key_trigger { input: KEY_ESC action: "pause" }
+key_trigger { input: KEY_P action: "pause" }
+key_trigger { input: KEY_1 action: "mode_1" }
+key_trigger { input: KEY_2 action: "mode_2" }
+key_trigger { input: KEY_3 action: "mode_3" }
+key_trigger { input: KEY_4 action: "mode_4" }
+key_trigger { input: KEY_ENTER action: "confirm" }
+mouse_trigger { input: MOUSE_BUTTON_LEFT action: "touch" }
+mouse_trigger { input: MOUSE_BUTTON_RIGHT action: "touch_r" }

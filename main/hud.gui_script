@@ -1,0 +1,336 @@
+-- HUD built from code: title menu, fighter cards, round banners, pause and
+-- match-end panels. Reads game.state every frame, writes S.request for game.script.
+-- Virtual canvas 1600x900; corner elements use anchors so wide screens work.
+local S = require "game.state"
+local i18n = require "game.i18n"
+local audio = require "game.audio"
+
+local W, H = 1600, 900
+local INK = vmath.vector4(0.10, 0.06, 0.13, 1)
+local WHITE = vmath.vector4(1, 1, 1, 1)
+local CREAM = vmath.vector4(1, 0.95, 0.84, 1)
+local GOLD = vmath.vector4(1, 0.80, 0.28, 1)
+local PANEL = vmath.vector4(0.10, 0.07, 0.15, 0.78)
+local MODE_COLORS = {
+	vmath.vector4(0.93, 0.32, 0.26, 1),
+	vmath.vector4(0.98, 0.62, 0.20, 1),
+	vmath.vector4(0.26, 0.56, 0.98, 1),
+	vmath.vector4(0.62, 0.36, 0.92, 1),
+}
+local MODE_KEYS = { "solo", "duel", "duo", "versus" }
+
+local function v3(x, y)
+	return vmath.vector3(x, y, 0)
+end
+
+local function box(parent, x, y, w, h, color, image)
+	local n = gui.new_box_node(v3(x, y), v3(w, h))
+	gui.set_color(n, color)
+	if image then
+		gui.set_texture(n, "ui")
+		gui.play_flipbook(n, image)
+		if image == "panel" then
+			gui.set_slice9(n, vmath.vector4(20, 20, 20, 20))
+		end
+	end
+	if parent then
+		gui.set_parent(n, parent)
+	end
+	return n
+end
+
+local function label(parent, str, x, y, font, scale, color, width)
+	local n = gui.new_text_node(v3(x, y), str)
+	gui.set_font(n, font or "main")
+	gui.set_scale(n, vmath.vector3(scale or 1))
+	gui.set_color(n, color or WHITE)
+	gui.set_outline(n, INK)
+	gui.set_shadow(n, vmath.vector4(0, 0, 0, 0.5))
+	if width then
+		gui.set_line_break(n, true)
+		gui.set_size(n, v3(width / (scale or 1), 400))
+	end
+	if parent then
+		gui.set_parent(n, parent)
+	end
+	return n
+end
+
+local function root(name)
+	local n = gui.new_box_node(v3(W / 2, H / 2), v3(1, 1))
+	gui.set_color(n, vmath.vector4(1, 1, 1, 0))
+	gui.set_id(n, name)
+	return n
+end
+
+local function button(self, parent, x, y, w, h, color, title, sub, action, key)
+	local n = box(parent, x, y, w, h, PANEL, "panel")
+	local edge = box(n, 0, -h / 2 + 7, w - 24, 8, color, "panel")
+	gui.set_slice9(edge, vmath.vector4(4, 4, 4, 4))
+	local t = label(n, title, 0, sub and 18 or 0, "main", 1, WHITE)
+	if sub then
+		label(n, sub, 0, -26, "main", 0.62, CREAM, w - 20)
+	end
+	if key then
+		local k = box(n, -w / 2 + 6, h / 2 - 6, 44, 44, color, "circle")
+		label(k, key, 0, 1, "main", 0.8, WHITE)
+	end
+	table.insert(self.buttons, { node = n, action = action, color = color, base = vmath.vector3(1) })
+	return n
+end
+
+-- ------------------------------------------------------------------ screens
+local function build_menu(self)
+	local r = root("menu")
+	self.menu = r
+	-- dark band behind the text so it reads against the sunset
+	local shade = box(r, 0, 300, 2400, 300, vmath.vector4(0.06, 0.04, 0.10, 0.55), "glow")
+	gui.set_size(shade, v3(2600, 520))
+	self.title = label(r, i18n.t("title"), 0, 300, "big", 1.35, GOLD)
+	self.subtitle = label(r, i18n.t("subtitle"), 0, 222, "main", 0.95, CREAM)
+	for i, key in ipairs(MODE_KEYS) do
+		local x = (i - 2.5) * 360
+		button(self, r, x, 30, 330, 150, MODE_COLORS[i], i18n.t("mode_" .. key), i18n.t("mode_" .. key .. "_sub"),
+			{ start = key }, tostring(i))
+	end
+	local panel = box(r, 0, -245, 1180, 190, PANEL, "panel")
+	label(panel, i18n.t("controls_title"), 0, 66, "main", 0.8, GOLD)
+	label(panel, i18n.t("controls_solo"), 0, 14, "main", 0.66, WHITE, 1120)
+	label(panel, i18n.t("goal"), 0, -52, "main", 0.62, CREAM, 1120)
+	self.hint = label(r, i18n.t("start_hint"), 0, -380, "main", 0.7, CREAM)
+end
+
+local function build_pause(self)
+	local r = root("pause")
+	self.pause = r
+	box(r, 0, 0, 4000, 3000, vmath.vector4(0.05, 0.03, 0.08, 0.6))
+	label(r, i18n.t("pause"), 0, 170, "big", 1.1, GOLD)
+	button(self, r, 0, 20, 420, 100, MODE_COLORS[3], i18n.t("resume"), nil, { resume = true })
+	button(self, r, 0, -110, 420, 100, MODE_COLORS[1], i18n.t("to_menu"), nil, { menu = true })
+	label(r, i18n.t("controls_p1"), 0, -250, "main", 0.62, CREAM)
+	label(r, i18n.t("controls_p2"), 0, -290, "main", 0.62, CREAM)
+end
+
+local function build_end(self)
+	local r = root("ending")
+	self.ending = r
+	button(self, r, -230, -150, 400, 100, MODE_COLORS[2], i18n.t("again"), nil, { again = true })
+	button(self, r, 230, -150, 400, 100, MODE_COLORS[4], i18n.t("to_menu"), nil, { menu = true })
+end
+
+local function build_banner(self)
+	local r = root("banner")
+	self.banner = r
+	self.banner_glow = box(r, 0, 120, 1500, 260, vmath.vector4(0.05, 0.03, 0.08, 0.5), "glow")
+	self.banner_text = label(r, "", 0, 130, "big", 1, WHITE)
+	self.banner_sub = label(r, "", 0, 60, "main", 0.85, CREAM)
+	gui.set_enabled(r, false)
+end
+
+local function build_hint(self)
+	local r = root("hint")
+	self.hint_root = r
+	gui.set_position(r, v3(W / 2, 46))
+	gui.set_yanchor(r, gui.ANCHOR_BOTTOM)
+	self.hint_bg = box(r, 0, 0, 1200, 60, vmath.vector4(0.06, 0.04, 0.1, 0.6), "panel")
+	self.hint_text = label(r, "", 0, 0, "main", 0.62, CREAM)
+end
+
+-- Fighter cards along the top edge; rebuilt when the roster changes.
+local function build_cards(self)
+	if self.cards_root then
+		gui.delete_node(self.cards_root)
+	end
+	self.cards = {}
+	local r = gui.new_box_node(v3(W / 2, H - 58), v3(1, 1))
+	gui.set_color(r, vmath.vector4(1, 1, 1, 0))
+	gui.set_yanchor(r, gui.ANCHOR_TOP)
+	self.cards_root = r
+	local n = #S.fighters
+	local gap = 330
+	for i, f in ipairs(S.fighters) do
+		local x = (i - (n + 1) / 2) * gap
+		local c = vmath.vector4(f.color[1], f.color[2], f.color[3], 1)
+		local card = box(r, x, 0, 300, 84, PANEL, "panel")
+		local chip = box(card, -116, 0, 56, 56, c, "circle")
+		label(chip, f.human and tostring(f.human) or "", 0, 2, "main", 0.8, WHITE)
+		local name = label(card, f.name, 22, 16, "main", 0.72, WHITE)
+		local pips = {}
+		for k = 1, 3 do
+			local pip = box(card, -40 + (k - 1) * 30, -20, 22, 22, vmath.vector4(1, 1, 1, 0.18), "circle")
+			pips[k] = pip
+		end
+		local daze_bg = box(card, 82, -20, 90, 10, vmath.vector4(1, 1, 1, 0.12), "panel")
+		gui.set_slice9(daze_bg, vmath.vector4(4, 4, 4, 4))
+		local daze = box(daze_bg, -45, 0, 0, 10, GOLD, "panel")
+		gui.set_pivot(daze, gui.PIVOT_W)
+		gui.set_slice9(daze, vmath.vector4(4, 4, 4, 4))
+		local status = label(card, "", 0, -52, "main", 0.55, GOLD)
+		self.cards[i] = { card = card, pips = pips, color = c, daze = daze, status = status, name = name, last_wins = f.wins }
+	end
+end
+
+-- ------------------------------------------------------------------ lifecycle
+function init(self)
+	msg.post(".", "acquire_input_focus")
+	self.buttons = {}
+	self.t = 0
+	self.lang = nil
+	self.roster = ""
+	self.banner_id = nil
+	self.hint_t = 0
+	self.built = false
+end
+
+local function build(self)
+	build_menu(self)
+	build_banner(self)
+	build_hint(self)
+	build_end(self)
+	build_pause(self)
+	self.built = true
+end
+
+local function roster_key()
+	local k = (S.mode or "-") .. ":"
+	for _, f in ipairs(S.fighters) do
+		k = k .. f.name .. ","
+	end
+	return k
+end
+
+local function update_banner(self, dt)
+	local b = S.banner
+	if not b then
+		gui.set_enabled(self.banner, false)
+		return
+	end
+	if b.id ~= self.banner_id then
+		self.banner_id = b.id
+		gui.set_text(self.banner_text, b.text or "")
+		gui.set_text(self.banner_sub, b.sub or "")
+		local s = b.big and 1.0 or 0.62
+		gui.set_scale(self.banner_text, vmath.vector3(s * 1.6))
+		gui.animate(self.banner_text, "scale", vmath.vector3(s), gui.EASING_OUTBACK, 0.35)
+		gui.set_color(self.banner_text, b.big and GOLD or WHITE)
+		gui.set_enabled(self.banner, true)
+	end
+	b.t = b.t + dt
+	local a = 1
+	if b.t > b.dur then
+		a = math.max(0, 1 - (b.t - b.dur) * 4)
+		if a <= 0 then
+			S.banner = nil
+		end
+	end
+	gui.set_alpha(self.banner_text, a)
+	gui.set_alpha(self.banner_sub, a)
+	gui.set_alpha(self.banner_glow, 0.5 * a)
+end
+
+local function update_cards(self)
+	if not self.cards then
+		return
+	end
+	for i, f in ipairs(S.fighters) do
+		local c = self.cards[i]
+		if c then
+			for k, pip in ipairs(c.pips) do
+				gui.set_color(pip, k <= f.wins and c.color or vmath.vector4(1, 1, 1, 0.18))
+			end
+			if f.wins ~= c.last_wins then
+				c.last_wins = f.wins
+				local pip = c.pips[math.min(3, math.max(1, f.wins))]
+				gui.set_scale(pip, vmath.vector3(2))
+				gui.animate(pip, "scale", vmath.vector3(1), gui.EASING_OUTBACK, 0.5)
+			end
+			gui.set_size(c.daze, v3(90 * math.min(1, f.daze or 0), 10))
+			local status = ""
+			if f.state == "ko" then
+				status = i18n.t("status_ko")
+			elseif f.state == "held" then
+				status = i18n.t("status_held")
+			elseif f.state == "out" then
+				status = i18n.t("status_out")
+			end
+			gui.set_text(c.status, status)
+			gui.set_alpha(c.card, f.state == "out" and 0.45 or 1)
+		end
+	end
+end
+
+function update(self, dt)
+	if not self.built then
+		build(self)
+	end
+	self.t = self.t + dt
+	local phase = S.phase
+	local in_menu = phase == "menu" or phase == "boot"
+	gui.set_enabled(self.menu, in_menu)
+	gui.set_enabled(self.pause, S.paused and not in_menu)
+	gui.set_enabled(self.ending, phase == "match_end" and not S.paused)
+
+	if in_menu then
+		-- title wobble: the only idle animation, keeps the screen alive
+		gui.set_rotation(self.title, vmath.vector3(0, 0, math.sin(self.t * 1.7) * 2.2))
+		local s = 1.35 + math.sin(self.t * 2.3) * 0.03
+		gui.set_scale(self.title, vmath.vector3(s))
+		gui.set_alpha(self.hint, 0.55 + 0.45 * math.sin(self.t * 3))
+	end
+
+	local key = roster_key()
+	if key ~= self.roster then
+		self.roster = key
+		build_cards(self)
+		self.hint_t = 0
+	end
+	if self.cards_root then
+		gui.set_enabled(self.cards_root, not in_menu)
+	end
+	update_cards(self)
+	update_banner(self, dt)
+
+	-- controls reminder for the first seconds of a match
+	self.hint_t = self.hint_t + dt
+	local show_hint = not in_menu and S.mode and S.round <= 1 and self.hint_t < 12
+	gui.set_enabled(self.hint_root, show_hint and true or false)
+	if show_hint then
+		local two = S.mode == "duo" or S.mode == "versus"
+		gui.set_text(self.hint_text, two and (i18n.t("controls_p1") .. "     " .. i18n.t("controls_p2")) or i18n.t("controls_solo"):gsub("\n", "   "))
+		gui.set_size(self.hint_bg, v3(two and 1540 or 1400, 60))
+		local a = math.min(1, (12 - self.hint_t) / 1.5)
+		gui.set_alpha(self.hint_text, a)
+		gui.set_alpha(self.hint_bg, 0.6 * a)
+	end
+
+	-- hover feedback
+	for _, b in ipairs(self.buttons) do
+		local s = b.hover and 1.05 or 1
+		gui.set_scale(b.node, vmath.vector3(s))
+	end
+end
+
+function on_input(self, action_id, action)
+	if not self.built or not action.x then
+		return false
+	end
+	local hit
+	for _, b in ipairs(self.buttons) do
+		b.hover = false
+		local parent_on = true
+		local n = gui.get_parent(b.node)
+		if n and not gui.is_enabled(n) then
+			parent_on = false
+		end
+		if parent_on and gui.pick_node(b.node, action.x, action.y) then
+			b.hover = true
+			hit = b
+		end
+	end
+	if action_id == hash("touch") and action.pressed and hit then
+		S.request = hit.action
+		audio.play("click")
+		return true
+	end
+	return false
+end

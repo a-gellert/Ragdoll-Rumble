@@ -1,7 +1,8 @@
 param(
     [string]$Steps = "wait:6;shot:boot",
     [string]$Size = "1600x900",
-    [string]$Out = "captures\smoke"
+    [string]$Out = "captures\smoke",
+    [string]$Cfg = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -14,7 +15,7 @@ if (-not $index) {
 
 Push-Location $root
 try {
-    & node (Join-Path $PSScriptRoot "web_smoke.js") $index.DirectoryName (Join-Path $root $Out) "--size=$Size" "--steps=$Steps"
+    & node (Join-Path $PSScriptRoot "web_smoke.js") $index.DirectoryName (Join-Path $root $Out) "--size=$Size" "--steps=$Steps" "--cfg=$Cfg"
     $code = $LASTEXITCODE
 }
 finally {

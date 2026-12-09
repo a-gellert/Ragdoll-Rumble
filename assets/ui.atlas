@@ -1,0 +1,18 @@
+images {
+  image: "/assets/ui/panel.png"
+}
+images {
+  image: "/assets/ui/circle.png"
+}
+images {
+  image: "/assets/ui/ring.png"
+}
+images {
+  image: "/assets/ui/star.png"
+}
+images {
+  image: "/assets/ui/glow.png"
+}
+margin: 2
+extrude_borders: 2
+inner_padding: 0

@@ -1,0 +1,20 @@
+name: "outline"
+tags: "outline"
+vertex_program: "/assets/shaders/outline.vp"
+fragment_program: "/assets/shaders/outline.fp"
+vertex_space: VERTEX_SPACE_LOCAL
+vertex_constants {
+  name: "mtx_world"
+  type: CONSTANT_TYPE_WORLD
+}
+vertex_constants {
+  name: "mtx_view"
+  type: CONSTANT_TYPE_VIEW
+}
+vertex_constants {
+  name: "mtx_proj"
+  type: CONSTANT_TYPE_PROJECTION
+}
+
+
+max_page_count: 0

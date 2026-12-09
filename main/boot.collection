@@ -1,0 +1,10 @@
+name: "boot"
+scale_along_z: 0
+embedded_instances {
+  id: "boot"
+  data: "components {\n  id: \"script\"\n  component: \"/main/boot.script\"\n}\nembedded_components {\n  id: \"game\"\n  type: \"collectionproxy\"\n  data: \"collection: \\\"/main/main.collection\\\"\\nexclude: false\\n\"\n}\n"
+}
+embedded_instances {
+  id: "hud"
+  data: "components {\n  id: \"hud\"\n  component: \"/main/hud.gui\"\n}\n"
+}

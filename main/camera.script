@@ -1,13 +1,41 @@
-local OFFSET = vmath.vector3(0, 3.8, 8.5)
-local FOLLOW = 12
+-- Smoothly frames the fighters (target from game.script via game.state) and
+-- adds trauma-based shake. Runs in update, so physics steps never jolt it.
+local S = require "game.state"
+
+local FOLLOW = 3.5
+local SHAKE_DECAY = 1.8
+local SHAKE_MOVE = 0.32
+local SHAKE_TILT = 0.035
 
 function init(self)
-	self.pos = go.get_world_position("/torso") + OFFSET
+	self.focus = vmath.vector3(0, 1, 0)
+	self.dist = 15
+	self.t = 0
 end
 
 function update(self, dt)
-	local target = go.get_world_position("/torso") + OFFSET
-	local t = math.min(1, FOLLOW * dt)
-	self.pos = self.pos + (target - self.pos) * t
-	go.set_position(self.pos)
+	if dt <= 0 then
+		return
+	end
+	self.t = self.t + dt
+	local cam = S.cam
+	if cam.focus then
+		local k = 1 - math.exp(-FOLLOW * dt)
+		self.focus = vmath.lerp(k, self.focus, cam.focus)
+		self.dist = self.dist + (cam.dist - self.dist) * k
+	end
+	local dir = cam.dir or vmath.normalize(vmath.vector3(0, 0.66, 1))
+	local pos = self.focus + dir * self.dist
+	local pitch = math.atan2(dir.y, dir.z)
+	local rot = vmath.quat_rotation_x(-pitch)
+
+	cam.shake = math.max(0, cam.shake - SHAKE_DECAY * dt)
+	local s = cam.shake * cam.shake
+	if s > 0 then
+		local t = self.t * 31
+		pos = pos + vmath.vector3(math.sin(t * 1.3) * SHAKE_MOVE, math.sin(t * 1.7 + 1) * SHAKE_MOVE, 0) * s
+		rot = rot * vmath.quat_rotation_z(math.sin(t * 1.1 + 2) * SHAKE_TILT * s)
+	end
+	go.set_position(pos)
+	go.set_rotation(rot)
 end

@@ -1,0 +1,9 @@
+script: "/render/game.render_script"
+render_resources {
+  name: "shadow"
+  path: "/assets/materials/shadow.material"
+}
+render_resources {
+  name: "outline"
+  path: "/assets/materials/outline.material"
+}

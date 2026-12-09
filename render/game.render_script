@@ -1,0 +1,140 @@
+-- Passes: sun shadow map -> sky -> lit models -> ink outlines -> fx -> gui.
+-- The light is a fixed orthographic box around the roof; the roof never moves.
+
+local SHADOW_SIZE = 2048
+local SUN_DIR = vmath.normalize(vmath.vector3(-0.4963, 0.5459, -0.6750)) -- keep in sync with common.glsl
+local LIGHT_HALF = 14
+local CLEAR = vmath.vector4(0.95, 0.64, 0.52, 1)
+
+local function light_matrices()
+	local center = vmath.vector3(0, 0, 0)
+	local eye = center + SUN_DIR * 40
+	local view = vmath.matrix4_look_at(eye, center, vmath.vector3(0, 1, 0))
+	local proj = vmath.matrix4_orthographic(-LIGHT_HALF, LIGHT_HALF, -LIGHT_HALF, LIGHT_HALF, 1, 90)
+	return view, proj
+end
+
+function init(self)
+	self.pred = {
+		model = render.predicate({ "model" }),
+		toon = render.predicate({ "toon" }),
+		sky = render.predicate({ "sky" }),
+		fx = render.predicate({ "fx" }),
+		gui = render.predicate({ "gui" }),
+		text = render.predicate({ "debug_text" }),
+	}
+	local color = {
+		format = graphics.TEXTURE_FORMAT_RGBA,
+		width = SHADOW_SIZE,
+		height = SHADOW_SIZE,
+		min_filter = graphics.TEXTURE_FILTER_NEAREST,
+		mag_filter = graphics.TEXTURE_FILTER_NEAREST,
+		u_wrap = graphics.TEXTURE_WRAP_CLAMP_TO_EDGE,
+		v_wrap = graphics.TEXTURE_WRAP_CLAMP_TO_EDGE,
+	}
+	local depth = {
+		format = graphics.TEXTURE_FORMAT_DEPTH,
+		width = SHADOW_SIZE,
+		height = SHADOW_SIZE,
+	}
+	self.shadow_rt = render.render_target("shadow_rt", {
+		[graphics.BUFFER_TYPE_COLOR0_BIT] = color,
+		[graphics.BUFFER_TYPE_DEPTH_BIT] = depth,
+	})
+	self.light_view, self.light_proj = light_matrices()
+	self.cb = render.constant_buffer()
+	self.cb.mtx_light = self.light_proj * self.light_view
+	self.clear_shadow = {
+		[graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(1, 1, 1, 1),
+		[graphics.BUFFER_TYPE_DEPTH_BIT] = 1,
+	}
+	self.clear_main = {
+		[graphics.BUFFER_TYPE_COLOR0_BIT] = CLEAR,
+		[graphics.BUFFER_TYPE_DEPTH_BIT] = 1,
+		[graphics.BUFFER_TYPE_STENCIL_BIT] = 0,
+	}
+	self.draw_opts = { constants = self.cb }
+end
+
+local function main_camera()
+	local cams = camera.get_cameras()
+	for i = #cams, 1, -1 do
+		if camera.get_enabled(cams[i]) then
+			return cams[i]
+		end
+	end
+end
+
+function update(self)
+	local w, h = render.get_window_width(), render.get_window_height()
+	if w <= 0 or h <= 0 then
+		return
+	end
+
+	-- 1. shadow map from the sun
+	render.set_camera()
+	render.set_render_target(self.shadow_rt)
+	render.set_viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE)
+	render.set_depth_mask(true)
+	render.disable_state(graphics.STATE_BLEND)
+	render.enable_state(graphics.STATE_DEPTH_TEST)
+	-- back faces into the map: closed meshes then never shadow their own front
+	render.enable_state(graphics.STATE_CULL_FACE)
+	render.set_cull_face(graphics.FACE_TYPE_FRONT)
+	render.clear(self.clear_shadow)
+	render.set_view(self.light_view)
+	render.set_projection(self.light_proj)
+	render.enable_material("shadow")
+	render.draw(self.pred.model, self.draw_opts)
+	render.disable_material()
+	render.set_cull_face(graphics.FACE_TYPE_BACK)
+	render.disable_state(graphics.STATE_CULL_FACE)
+	render.set_render_target(render.RENDER_TARGET_DEFAULT)
+
+	-- 2. world
+	render.set_viewport(0, 0, w, h)
+	render.set_depth_mask(true)
+	render.set_stencil_mask(0xff)
+	render.clear(self.clear_main)
+
+	local cam = main_camera()
+	if cam then
+		render.set_camera(cam, { use_frustum = true })
+	end
+
+	render.disable_state(graphics.STATE_DEPTH_TEST)
+	render.set_depth_mask(false)
+	render.draw(self.pred.sky)
+
+	render.enable_state(graphics.STATE_DEPTH_TEST)
+	render.set_depth_mask(true)
+	render.enable_state(graphics.STATE_CULL_FACE)
+	render.set_cull_face(graphics.FACE_TYPE_BACK)
+	render.enable_texture("shadow_map", self.shadow_rt, graphics.BUFFER_TYPE_COLOR0_BIT)
+	render.draw(self.pred.model, self.draw_opts)
+	render.disable_texture("shadow_map")
+
+	render.set_cull_face(graphics.FACE_TYPE_FRONT)
+	render.enable_material("outline")
+	render.draw(self.pred.toon, self.draw_opts)
+	render.disable_material()
+	render.set_cull_face(graphics.FACE_TYPE_BACK)
+	render.disable_state(graphics.STATE_CULL_FACE)
+
+	render.set_depth_mask(false)
+	render.enable_state(graphics.STATE_BLEND)
+	render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+	render.draw(self.pred.fx, self.draw_opts)
+	render.disable_state(graphics.STATE_DEPTH_TEST)
+	render.draw_debug3d()
+	render.set_camera()
+
+	-- 3. gui in window pixels
+	render.set_view(vmath.matrix4())
+	render.set_projection(vmath.matrix4_orthographic(0, w, 0, h, -1, 1))
+	render.enable_state(graphics.STATE_STENCIL_TEST)
+	render.draw(self.pred.gui)
+	render.draw(self.pred.text)
+	render.disable_state(graphics.STATE_STENCIL_TEST)
+	render.disable_state(graphics.STATE_BLEND)
+end
