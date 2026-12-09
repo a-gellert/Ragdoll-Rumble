@@ -29,6 +29,7 @@ function M.new(p, seed, skill)
 		carry_t = 0,
 		strafe = 1,
 		jump_t = 3,
+		kick_t = nil,
 	}
 end
 
@@ -112,6 +113,20 @@ function M.update(b, dt, ctx)
 	end
 	if vmath.length(p.input.move) > 1 then
 		p.input.move = vmath.normalize(p.input.move)
+	end
+
+	-- a dropkick now and then from mid range: jump, then punch at the top of the arc
+	if b.kick_t then
+		b.kick_t = b.kick_t - dt
+		p.input.face = dir
+		if b.kick_t <= 0 then
+			b.kick_t = nil
+			R.punch(p, ctx)
+		end
+	elseif dist > 2.0 and dist < 3.0 and b.attack_t <= 0 and b.rng:next() < 0.02 * b.skill then
+		R.jump(p, ctx)
+		b.kick_t = 0.16
+		b.attack_t = 1.2
 	end
 
 	if dist < 1.7 and b.attack_t <= 0 then

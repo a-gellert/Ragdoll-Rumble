@@ -242,6 +242,7 @@ function M.reset(p, x, z, yaw, state, y)
 	p.punch = nil
 	p.punch_cd = 0
 	p.grab_cd = 0
+	p.kick = nil
 	p.next_arm = "arm_r"
 	p.held_by = nil
 	p.flash = 0
@@ -312,6 +313,15 @@ function M.punch(p, ctx)
 		return
 	end
 	local _, _, dir = M.nearest_enemy(p, ctx.all, C.PUNCH_AIM_RANGE, C.PUNCH_AIM_COS)
+	if p.airborne and not p.kick then
+		-- dropkick: both feet forward, a burst of speed, and you land on your back
+		p.kick = { t = 0, hit = false, dir = dir or p.fwd }
+		p.punch_cd = C.PUNCH_CD
+		p.knock = p.knock + p.kick.dir * C.KICK_BOOST
+		p.vy = math.max(p.vy, 2.5)
+		emit(ctx, "kick", p, { pos = M.pos(p) })
+		return
+	end
 	local arm = p.next_arm
 	p.next_arm = arm == "arm_r" and "arm_l" or "arm_r"
 	p.punch = { arm = arm, t = 0, struck = false, hit = false, aim = dir }
@@ -400,9 +410,9 @@ function M.throw(p, ctx)
 	emit(ctx, "throw", p, { pos = M.hand(p, "arm_r"), puppet = q })
 end
 
-local function take_hit(p, q, dir, part, hand, ctx)
+local function take_hit(p, q, dir, part, hand, ctx, mult)
 	local head = part == "head"
-	local power = ctx.power or 1
+	local power = (ctx.power or 1) * (mult or 1)
 	q.flash = 1
 	q.last_hitter = p
 	local ko = false
@@ -479,7 +489,9 @@ local function step_stand(p, dt, ctx)
 	for i, name in ipairs({ "leg_l", "leg_r" }) do
 		local ph = p.phase + (i == 1 and 0 or math.pi)
 		local target = C.WALK_AMP * p.gait * math.sin(ph)
-		if p.airborne then
+		if p.kick then
+			target = C.KICK_POSE
+		elseif p.airborne then
 			target = (i == 1) and 0.5 or -0.1
 		end
 		swing(p, name, f, axis, target, C.HIP_KP, C.HIP_KD, C.HIP_MAX)
@@ -502,6 +514,25 @@ local function step_stand(p, dt, ctx)
 		end
 		if pu.t > strike_end + C.PUNCH_RECOVER then
 			p.punch = nil
+		end
+	end
+	local k = p.kick
+	if k then
+		k.t = k.t + dt
+		if not k.hit and k.t > 0.08 then
+			for _, leg in ipairs({ "leg_l", "leg_r" }) do
+				local foot = co.get_position(p.body[leg]) + vmath.rotate(co.get_rotation(p.body[leg]), vmath.vector3(0, -0.5, 0))
+				for _, q in ipairs(ctx.all) do
+					if not k.hit and q ~= p and M.active(q) then
+						local d = box_query(q.body.torso, LAYOUT.torso.half, foot)
+						local dh = vmath.length(foot - M.pos(q, "head"))
+						if d < 0.28 or dh < 0.4 then
+							k.hit = true
+							take_hit(p, q, flat_dir(M.pos(q) - tp, k.dir), dh < 0.4 and "head" or "torso", foot, ctx, C.KICK_POWER)
+						end
+					end
+				end
+			end
 		end
 	end
 	for i, name in ipairs({ "arm_l", "arm_r" }) do
@@ -533,6 +564,12 @@ local function step_stand(p, dt, ctx)
 			p.airborne = false
 			p.vy = 0
 			emit(ctx, "land", p, { pos = vmath.vector3(tp.x, ground, tp.z) })
+			if p.kick then
+				-- the price of a dropkick: flat on your back for a moment
+				p.kick = nil
+				M.knockout(p, p.fwd * 1.5, C.KICK_FALL)
+				return
+			end
 		end
 	elseif not target_y then
 		p.airborne = true

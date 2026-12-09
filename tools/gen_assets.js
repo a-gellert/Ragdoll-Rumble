@@ -91,8 +91,14 @@ class Mesh {
     for (let j = 0; j < nv; j++) {
       for (let i = 0; i < nu; i++) {
         const a = pts[j][i], b = pts[j][i + 1], c = pts[j + 1][i + 1], d = pts[j + 1][i];
-        this.tri(a, b, c, color);
-        this.tri(a, c, d, color);
+        // one colour per quad: colour edges follow grid lines instead of zigzagging
+        let key = color;
+        if (typeof color === "function") {
+          const centre = mul(add(add(a.p, b.p), add(c.p, d.p)), 0.25);
+          key = color(centre, norm(add(add(a.n, b.n), add(c.n, d.n))));
+        }
+        this.tri(a, b, c, key);
+        this.tri(a, c, d, key);
       }
     }
     return this;
@@ -159,7 +165,7 @@ function capsule(R, h, color, seg = 16, cap = 6) {
     const th = (i / cap) * Math.PI / 2;
     prof.push([R * Math.sin(th), h + R * Math.cos(th), Math.sin(th), Math.cos(th)]);
   }
-  const body = 4;
+  const body = 8;
   for (let i = 1; i < body; i++) prof.push([R, h - (2 * h * i) / body, 1, 0]);
   for (let i = 0; i <= cap; i++) {
     const th = Math.PI / 2 + (i / cap) * Math.PI / 2;
@@ -297,12 +303,12 @@ function head() {
 function torso() {
   return roundedBox(0.36, 0.5, 0.22, 0.16, (c, n) => {
     const y = c[1];
-    if (y > 0.43 && Math.abs(c[0]) < 0.12 && c[2] < 0) return "T60"; // collar
+    if (y > 0.42 && Math.abs(c[0]) < 0.14 && c[2] < 0) return "T60"; // collar
     if (y > 0.1 && y < 0.2) return "T80"; // chest stripe
     if (y > -0.2) return "T";
-    if (y > -0.29) return Math.abs(c[0]) < 0.06 && c[2] < 0 ? "yellow" : "belt";
+    if (y > -0.3) return Math.abs(c[0]) < 0.08 && c[2] < 0 ? "yellow" : "belt";
     return "denim";
-  }, 8);
+  }, 10);
 }
 
 function arm() {
@@ -327,12 +333,11 @@ function crate() {
 }
 
 function acUnit() {
-  const m = roundedBox(0.6, 0.45, 0.5, 0.05, (c, n) => {
-    if (Math.abs(n[2]) > 0.7 && Math.abs(c[0]) < 0.5 && Math.abs(c[1]) < 0.35) {
-      return Math.floor((c[1] + 0.35) * 14) % 2 ? "metal_d" : "metal";
-    }
-    return "metal";
-  }, 5);
+  const m = roundedBox(0.6, 0.45, 0.5, 0.05, "metal", 5);
+  // grille slats on both long faces
+  for (const z of [-1, 1]) {
+    for (let k = 0; k < 6; k++) m.add(box(0.48, 0.022, 0.02, "metal_d"), { t: [0, -0.3 + k * 0.11, z * 0.505] });
+  }
   m.add(cylinder(0.32, 0.02, "metal_d", 20), { t: [0, 0.46, 0] });
   m.add(cylinder(0.08, 0.025, "dark", 10), { t: [0, 0.47, 0] });
   return m;

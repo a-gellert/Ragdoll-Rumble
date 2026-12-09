@@ -93,10 +93,10 @@ local function build_menu(self)
 		button(self, r, x, 30, 330, 150, MODE_COLORS[i], i18n.t("mode_" .. key), i18n.t("mode_" .. key .. "_sub"),
 			{ start = key }, tostring(i))
 	end
-	local panel = box(r, 0, -245, 1180, 190, PANEL, "panel")
-	label(panel, i18n.t("controls_title"), 0, 66, "main", 0.8, GOLD)
-	label(panel, i18n.t("controls_solo"), 0, 14, "main", 0.66, WHITE, 1120)
-	label(panel, i18n.t("goal"), 0, -52, "main", 0.62, CREAM, 1120)
+	local panel = box(r, 0, -250, 1180, 220, PANEL, "panel")
+	label(panel, i18n.t("controls_title"), 0, 80, "main", 0.8, GOLD)
+	label(panel, i18n.t("controls_solo"), 0, 28, "main", 0.66, WHITE, 1120)
+	label(panel, i18n.t("goal"), 0, -54, "main", 0.6, CREAM, 1120)
 	self.hint = label(r, i18n.t("start_hint"), 0, -380, "main", 0.7, CREAM)
 end
 
@@ -201,8 +201,10 @@ end
 
 local function update_banner(self, dt)
 	local b = S.banner
-	if not b then
+	if not b or S.paused then
+		-- hidden (and frozen) while the pause panel is up
 		gui.set_enabled(self.banner, false)
+		self.banner_id = nil
 		return
 	end
 	if b.id ~= self.banner_id then

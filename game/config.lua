@@ -32,6 +32,12 @@ return {
 	HIT_TORSO = 0.2,       -- fist-to-box distance that counts as a hit
 	HIT_HEAD = 0.42,       -- fist-to-head-centre distance
 
+	-- dropkick: punch while airborne
+	KICK_BOOST = 5.5,      -- m/s forward burst
+	KICK_POSE = 1.25,      -- both hips swing forward
+	KICK_POWER = 1.8,      -- multiplier on knock and daze
+	KICK_FALL = 0.8,       -- the kicker lands on their back
+
 	-- damage model: daze fills up, at 1 the puppet is knocked out
 	KNOCK_BODY = 3.4,
 	KNOCK_HEAD = 4.4,
