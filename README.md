@@ -142,6 +142,8 @@ Sizes (2026-12-09): release bundle 4.65 MB, debug 5.13 MB.
 ## Known limitations
 
 - Legs are single-segment (no knee), the step is a pendulum swing.
+- While standing, torso rotation is locked and its height is a servo over a
+  ground ray; only knocked-out or held puppets are fully physical.
 - Headless smoke runs at ~10 fps (software GL); real-GPU frame rate and
   two humans on one keyboard are not measured yet.
 - Keyboard and mouse only; no touch or gamepad.
