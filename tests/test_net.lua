@@ -11,6 +11,24 @@ return function(test, eq)
 		end
 	end
 
+	-- ---------------------------------------------------------------- base64
+	test("base64 matches known vectors and round-trips binary", function()
+		local b64 = require "game.net.base64"
+		local vectors = { [""] = "", f = "Zg==", fo = "Zm8=", foo = "Zm9v", foob = "Zm9vYg==", fooba = "Zm9vYmE=", foobar = "Zm9vYmFy" }
+		for plain, enc in pairs(vectors) do
+			eq(b64.encode(plain), enc, plain)
+			eq(b64.decode(enc), plain, enc)
+		end
+		local all = {}
+		for i = 0, 255 do
+			all[#all + 1] = string.char(i)
+		end
+		local bin = table.concat(all) .. "\0\0\255"
+		eq(b64.decode(b64.encode(bin)), bin, "all byte values")
+		eq(b64.decode("abc"), nil, "bad length")
+		eq(b64.decode("ab!d"), nil, "bad character")
+	end)
+
 	-- ---------------------------------------------------------------- command
 	test("command pack/unpack keeps movement, buttons and face", function()
 		local c = { mx = -0.7071, mz = 1, buttons = Cmd.add(Cmd.JUMP, Cmd.GRAB), face = 2.5 }

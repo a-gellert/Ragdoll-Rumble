@@ -13,6 +13,7 @@ local i18n = require "game.i18n"
 local Cmd = require "game.command"
 local Session = require "game.net.session"
 local Loop = require "game.net.loopback"
+local Netlib = require "game.net.netlib"
 
 local MODES = {
 	solo = { humans = 1, fighters = 4 },
@@ -154,7 +155,7 @@ local function setup_mode(self, mode)
 		local f = { human = human, wins = 0 }
 		if human then
 			-- rr.net=loop: player 1's keys travel through the net path to the host
-			self.seats[i] = (self.net and i == 1) and { kind = "remote" } or { kind = "pad", pad = human }
+			self.seats[i] = (self.remote_seats and self.remote_seats[i]) and { kind = "remote" } or { kind = "pad", pad = human }
 		else
 			self.seats[i] = { kind = "bot" }
 			bot_no = bot_no + 1
@@ -250,7 +251,7 @@ local function handle_events(self)
 	local events = self.ctx.events
 	for _, e in ipairs(events) do
 		local k = e.kind
-		if self.net and e.pos then
+		if self.net and self.net.host and e.pos then
 			self.net.host:event({ kind = k, who = e.who and e.who.index or 0, pos = { e.pos.x, e.pos.y, e.pos.z }, head = e.head, ko = e.ko, puppet = e.puppet ~= nil })
 		end
 		if k == "hit" then
@@ -413,6 +414,109 @@ local function net_loop_snapshot(self)
 	end
 end
 
+-- ------------------------------------------------------------------ online (Poki Netlib)
+-- Test hook, HTML5 only: ?net=host creates a lobby and starts a versus match
+-- with seat 2 remote; ?net=join&code=XXXX joins it and streams player 1's
+-- keys to the host. The client does not render the host's world yet (next
+-- step); both sides publish their stats to window.__rrnet for tools/net_smoke.js.
+local function url_param(name)
+	if not html5 then
+		return nil
+	end
+	local v = html5.run("new URLSearchParams(location.search).get('" .. name .. "')||''")
+	return v ~= "" and v or nil
+end
+
+local function online_publish(self)
+	local o = self.online
+	local t = o.transport
+	local p2 = self.pups[2] and R.pos(self.pups[2])
+	local n = self.net
+	local info = {
+		role = o.role, phase = o.phase, error = o.error,
+		state = t and t.state, id = t and t.id, lobby = t and t.lobby, leader = t and t.leader,
+		peers = 0, sent = t and t.sent or 0, bytes = t and t.bytes or 0,
+		tick = n and n.tick or 0,
+		seat = n and n.client and n.client.seat,
+		snaps = n and n.client and (n.client:newest_tick() or 0),
+		events = n and n.events or 0,
+		joined = o.joined or 0,
+		p2x = p2 and p2.x, p2z = p2 and p2.z,
+		match_phase = S.phase,
+	}
+	if t then
+		for _ in pairs(t.peers) do
+			info.peers = info.peers + 1
+		end
+	end
+	html5.run("window.__rrnet=" .. json.encode(info))
+end
+
+local function online_update(self)
+	local o = self.online
+	local t = o.transport
+	if o.phase == "loading" then
+		local l = Netlib.loaded()
+		if l == "1" then
+			o.transport = Netlib.new(C.NET_GAME_ID)
+			o.phase = o.transport.state == "failed" and "failed" or "signaling"
+		elseif l == "x" then
+			o.phase, o.error = "failed", "scripts"
+		end
+	elseif t then
+		t:update()
+		for _, ev in ipairs(t:take_log()) do
+			if ev.t == "error" then
+				o.error = (ev.where or "") .. ": " .. (ev.msg or "")
+				print("net: " .. o.error)
+			end
+		end
+		if o.phase == "signaling" and t.state == "ready" then
+			if o.role == "host" then
+				t:create(2, false)
+			else
+				t:join(o.code or "")
+			end
+			o.phase = "lobby"
+		elseif o.phase == "lobby" and o.role == "host" and t.lobby then
+			-- the creator is the host: seat 2 is the remote player
+			self.net = { host = Session.host(t, { seats = { 2 } }), transport = t, tick = 0, events = 0 }
+			self.remote_seats = { [2] = true }
+			start_match(self, "versus")
+			o.phase = "play"
+		elseif o.phase == "lobby" and o.role == "join" and t.leader and t.peers[t.leader] then
+			self.net = { client = Session.client(t, t.leader, "guest"), transport = t, tick = 0, events = 0, pad_cmd = Cmd.new() }
+			o.phase = "play"
+		end
+		if self.net and self.net.host then
+			for _, j in ipairs(self.net.host:take_joined()) do
+				o.joined = (o.joined or 0) + 1
+				print("net: peer joined, seat " .. j.seat)
+			end
+		end
+	end
+	o.publish_t = (o.publish_t or 0) + 1
+	if o.publish_t % 15 == 0 then
+		online_publish(self)
+	end
+end
+
+-- Fixed-step part of the online session (host: read inputs and send
+-- snapshots; client: read snapshots and send inputs).
+local function online_step(self)
+	local n = self.net
+	n.tick = n.tick + 1
+	if n.host then
+		n.host:poll(n.tick)
+	elseif n.client then
+		n.client:poll()
+		for _ in ipairs(n.client:take_events()) do
+			n.events = n.events + 1
+		end
+		n.client:send_input(n.tick, pad_command(self, 1, n.pad_cmd))
+	end
+end
+
 local function gather_commands(self, dt)
 	for i = 1, 4 do
 		local p = self.pups[i]
@@ -499,6 +603,12 @@ local function setup(self)
 			client = Session.client(loop:endpoint("peer"), "host", "loop"),
 			tick = 0, err = 0, events = 0, sent_snaps = {}, pad_cmd = Cmd.new(),
 		}
+		self.remote_seats = { [1] = true }
+	end
+	-- test hook (HTML5): ?net=host or ?net=join&code=XXXX over Poki Netlib
+	local role = url_param("net")
+	if (role == "host" or role == "join") and Netlib.load() then
+		self.online = { role = role, code = url_param("code"), phase = "loading" }
 	end
 	self.seed = 20261209
 	self.puffs = make_pool("#puff", 28)
@@ -537,15 +647,19 @@ function fixed_update(self, dt)
 	audio.tick(dt)
 	self.phase_t = (self.phase_t or 0) + dt
 
-	if self.net then
+	if self.net and self.net.loop then
 		net_loop_step(self)
+	elseif self.net then
+		online_step(self)
 	end
 	gather_commands(self, dt)
 	for i = 1, 4 do
 		R.step(self.pups[i], dt, self.ctx)
 	end
-	if self.net then
+	if self.net and self.net.loop then
 		net_loop_snapshot(self)
+	elseif self.net and self.net.host and self.net.tick % 3 == 0 then
+		self.net.host:snapshot(capture_world(self, self.net.tick))
 	end
 	impacts(self)
 	handle_events(self)
@@ -685,6 +799,9 @@ function update(self, dt)
 		elseif req.again and self.mode then
 			start_match(self, self.mode)
 		end
+	end
+	if self.online then
+		online_update(self)
 	end
 	if dt <= 0 then
 		return

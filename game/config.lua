@@ -74,6 +74,9 @@ return {
 	CRATE_THROW = 10,
 	CRATE_UP = 4,
 
+	-- online: Poki Netlib game id. Any UUID works for development; on Poki use the game's own id.
+	NET_GAME_ID = "9dcf613e-9cd8-4dbb-b7c8-1db83b772f9e",
+
 	-- match
 	WINS_TO_MATCH = 3,
 	ROUND_INTRO = 2.6,

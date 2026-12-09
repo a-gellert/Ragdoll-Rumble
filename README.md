@@ -40,12 +40,12 @@ at 2.2× speed.
 | | Player 1 | Player 2 |
 |---|---|---|
 | Move | `WASD` | arrows |
-| Jump | `Space` | `Enter` / `Num0` |
-| Punch | `F` / `J` | `.` / `Num1` |
-| Grab / throw | `E` / `K` | `/` / `Num2` |
+| Jump | `Space` | `Enter` |
+| Punch | `F` | `.` |
+| Grab / throw | `E` | `/` |
 
-- With one human, player 1 can use either set of keys, plus the left mouse
-  button to punch and the right one to grab.
+- One key per action. With one human, player 1 may also use player 2's keys.
+- The mouse only clicks menu buttons.
 - `Esc` / `P` — pause (resume or back to menu). On the match-end screen
   `Space` / `Enter` plays again and `Esc` goes to the menu.
 - Click the canvas once to give the page input focus.
@@ -67,6 +67,25 @@ at 2.2× speed.
 - Bots chase and strafe, punch, dropkick from mid range, grab dazed
   targets, carry them to the nearest edge and throw them off. Bots use a
   seeded RNG instead of `math.random`.
+
+## Online (in progress)
+
+Host-authoritative P2P over [Poki Netlib](https://github.com/poki/netlib)
+(WebRTC, Poki-hosted signaling and TURN). The host simulates; peers send one
+command per step and receive 20 Hz snapshots. Design:
+[`docs/features/p2p/design.md`](docs/features/p2p/design.md).
+
+- Every fighter sits in a seat: keyboard pad, bot or remote peer. All of them
+  produce the same command (`game/command.lua`); bots too.
+- `game/net/`: byte codec, protocol, sessions, loopback and Netlib transports.
+- `bundle_res/web/net/`: vendored `@poki/netlib` 0.0.21 (ISC) and the
+  `rrnet.js` bridge, loaded only when online play starts.
+- Test hooks: `?net=host` creates a lobby, `?net=join&code=XXXX` joins it
+  (`tools/net_smoke.js` runs both in two headless windows);
+  `--config=rr.net=loop` sends player 1 through an in-memory lossy link.
+- Not done yet: lobby screen, client-side rendering of the host's world,
+  round banners and roster over the network.
+- `C.NET_GAME_ID` is a development UUID; on Poki use the game's own id.
 
 ## Look and sound
 
@@ -91,8 +110,10 @@ at 2.2× speed.
 - `main/hud.gui`, `hud.gui_script`: HUD built from code (menu, fighter
   cards with daze bars, banners, pause and match-end panels).
 - `main/camera.script`: smoothed follow + trauma shake.
-- `game/ragdoll.lua`: the puppet (bodies, joints, walking, punch, dropkick,
-  grab/throw, knockout, getup).
+- `game/ragdoll.lua`: the puppet (eight bodies, joints with knees, walking,
+  punch, dropkick, grab/throw, knockout, getup; `apply_command`, `capture`,
+  `apply_snapshot`).
+- `game/command.lua`: one command per fighter per fixed step.
 - `game/bot.lua`: CPU fighter. `game/rng.lua`: Park-Miller RNG.
 - `game/config.lua`: all tuning numbers.
 - `game/arena.lua`: **generated** roof size, spawns and part layout.
@@ -115,13 +136,14 @@ at 2.2× speed.
 | `tools/test.ps1` | Lua unit tests in LuaJIT (`tests/`) |
 | `tools/smoke.ps1` | headless Edge run: Lua/JS error count + screenshots |
 | `tools/contact_sheet.ps1` | grid of captured frames |
+| `node tools/net_smoke.js <bundle> <out>` | two-window online test over Poki Netlib (needs internet) |
 
 Smoke steps: `wait:s`, `shot:name`, `key:Code`, `hold:Code,s`, `down:Code`,
 `up:Code`, `click:x,y`, `press:x,y` / `release:x,y`, `startcast:name`,
 `stopcast`. `-Cfg "rr.wins=1,rr.speed=2.5"` sets test hooks: `rr.wins`
 overrides the wins per match, `rr.speed` runs the whole game faster.
 
-Sizes (2026-12-09): release bundle 4.65 MB, debug 5.13 MB.
+Sizes (2026-12-09): release bundle 4.71 MB, debug 5.19 MB.
 
 ## Notes
 
@@ -141,9 +163,10 @@ Sizes (2026-12-09): release bundle 4.65 MB, debug 5.13 MB.
 
 ## Known limitations
 
-- Legs are single-segment (no knee), the step is a pendulum swing.
 - While standing, torso rotation is locked and its height is a servo over a
   ground ray; only knocked-out or held puppets are fully physical.
-- Headless smoke runs at ~10 fps (software GL); real-GPU frame rate and
+- Headless smoke runs at ~9 fps (software GL); real-GPU frame rate and
   two humans on one keyboard are not measured yet.
+- Online: a backgrounded host tab stops rendering, which freezes the match
+  for everyone.
 - Keyboard and mouse only; no touch or gamepad.
