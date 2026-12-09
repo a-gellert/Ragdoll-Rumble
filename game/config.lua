@@ -9,7 +9,9 @@ return {
 	JUMP_SPEED = 6.5,
 	HEIGHT_K = 14,
 	HEIGHT_MAX = 5,
-	RAY_LEN = 3.0,         -- ground probe from the torso centre
+	RAY_LEN = 3.0,         -- ground probe from the torso centre while standing
+	RAY_LIMP = 2.2,        -- a limp torso must be this close to the floor to start getting up
+	RAY_GETUP = 2.6,       -- getting up aborts (falls again) when the floor is further than this
 	VOID_TIME = 0.3,       -- no ground for this long: the puppet goes limp and falls
 	OUT_Y = -5,            -- below this the puppet has left the roof
 	WALK_AMP = 0.42,
@@ -55,6 +57,9 @@ return {
 	GRAB_RANGE = 0.85,
 	GRAB_POSE = 1.1,
 	GRAB_KP = 30, GRAB_KD = 6, GRAB_MAX = 20,
+	GRAB_CD = 0.3,         -- after a grab attempt
+	THROW_CD = 0.25,       -- no punch right after a throw
+	ESCAPE_KO = 0.3,       -- limp time after wriggling free or being let go
 	GRAB_BREAK = 1.7,      -- the joint snaps when hand and grip drift this far apart
 	HOLD_TIME = 1.4,       -- a held puppet wriggles free after this
 	THROW_SPEED = 9.5,

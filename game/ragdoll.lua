@@ -207,7 +207,7 @@ function M.release(p, ctx)
 		q.held_by = nil
 		if q.state == "held" then
 			q.state = "ko"
-			q.ko_t = 0.35
+			q.ko_t = C.ESCAPE_KO
 		end
 	end
 end
@@ -338,7 +338,7 @@ function M.grab(p, ctx)
 		M.throw(p, ctx)
 		return
 	end
-	p.grab_cd = 0.3
+	p.grab_cd = C.GRAB_CD
 	local hand = M.hand(p, "arm_r")
 	local best
 	for _, q in ipairs(ctx.all) do
@@ -406,7 +406,7 @@ function M.throw(p, ctx)
 		local m = rb.get_mass(g.body)
 		rb.apply_central_impulse(g.body, (dir * C.CRATE_THROW + UP * C.CRATE_UP) * m)
 	end
-	p.punch_cd = 0.25
+	p.punch_cd = C.THROW_CD
 	emit(ctx, "throw", p, { pos = M.hand(p, "arm_r"), puppet = q })
 end
 
@@ -622,8 +622,7 @@ local function step_limp(p, dt, ctx)
 		p.hold_t = p.hold_t - dt
 		if p.hold_t <= 0 and p.held_by then
 			local holder = p.held_by
-			M.release(holder)
-			p.ko_t = 0.25
+			M.release(holder) -- leaves p limp for ESCAPE_KO
 			emit(ctx, "escape", p, { pos = M.pos(p) })
 		end
 		return
@@ -633,7 +632,7 @@ local function step_limp(p, dt, ctx)
 		return
 	end
 	local tp = M.pos(p)
-	local ground = ground_probe(p, tp, 2.2)
+	local ground = ground_probe(p, tp, C.RAY_LIMP)
 	local v = rb.get_linear_velocity(p.body.torso)
 	if ground and vmath.length(v) < 3 then
 		start_getup(p)
@@ -646,7 +645,7 @@ local function step_getup(p, dt, ctx)
 	p.getup_t = p.getup_t + dt
 	local t = p.body.torso
 	local tp = M.pos(p)
-	local ground = ground_probe(p, tp, 2.6)
+	local ground = ground_probe(p, tp, C.RAY_GETUP)
 	if not ground then
 		M.knockout(p, nil, 0.5)
 		return

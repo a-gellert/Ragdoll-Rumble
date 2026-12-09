@@ -63,6 +63,22 @@ function M.update(b, dt, ctx)
 	b.attack_t = b.attack_t - dt
 	b.jump_t = b.jump_t - dt
 
+	-- holding a crate: turn to the target and throw it at them, not off the roof
+	if p.grab and not p.grab.puppet then
+		b.carry_t = b.carry_t + dt
+		local q = b.target and R.active(b.target) and b.target or pick_target(b, ctx.all)
+		local d = q and (R.pos(q) - pos) or p.fwd
+		d.y = 0
+		local dir = vmath.length(d) > 1e-3 and vmath.normalize(d) or p.fwd
+		p.input.face = dir
+		if vmath.dot(p.fwd, dir) > 0.9 or b.carry_t > 1.2 then
+			R.throw(p, ctx)
+			b.carry_t = 0
+			b.attack_t = 0.6
+		end
+		return
+	end
+
 	-- carrying someone: walk to the nearest edge and throw them off
 	if p.grab then
 		b.carry_t = b.carry_t + dt

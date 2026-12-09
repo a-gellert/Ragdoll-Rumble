@@ -9,7 +9,7 @@ local SHAKE_TILT = 0.035
 
 function init(self)
 	self.focus = vmath.vector3(0, 1, 0)
-	self.dist = 15
+	self.dist = S.cam.dist
 	self.t = 0
 end
 
