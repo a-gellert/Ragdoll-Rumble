@@ -1,4 +1,6 @@
 -- Match director: owns the four puppets, bots, input, rounds, fx and sound.
+-- Every fighter sits in a seat (keyboard pad, bot or remote peer); each fixed
+-- step every seat produces one command (game/command.lua) for its puppet.
 -- Runs inside the "main" collection proxy, so boot.script can pause it and
 -- slow it down for knockouts.
 local C = require "game.config"
@@ -8,6 +10,9 @@ local S = require "game.state"
 local arena = require "game.arena"
 local audio = require "game.audio"
 local i18n = require "game.i18n"
+local Cmd = require "game.command"
+local Session = require "game.net.session"
+local Loop = require "game.net.loopback"
 
 local MODES = {
 	solo = { humans = 1, fighters = 4 },
@@ -143,10 +148,15 @@ local function setup_mode(self, mode)
 	self.fighters = {}
 	self.bots = {}
 	local bot_no = 0
+	self.seats = {}
 	for i = 1, self.count do
 		local human = i <= m.humans and i or nil
 		local f = { human = human, wins = 0 }
-		if not human then
+		if human then
+			-- rr.net=loop: player 1's keys travel through the net path to the host
+			self.seats[i] = (self.net and i == 1) and { kind = "remote" } or { kind = "pad", pad = human }
+		else
+			self.seats[i] = { kind = "bot" }
 			bot_no = bot_no + 1
 			f.bot_no = bot_no
 			-- seeds differ per match so bots do not replay the same fight
@@ -240,6 +250,9 @@ local function handle_events(self)
 	local events = self.ctx.events
 	for _, e in ipairs(events) do
 		local k = e.kind
+		if self.net and e.pos then
+			self.net.host:event({ kind = k, who = e.who and e.who.index or 0, pos = { e.pos.x, e.pos.y, e.pos.z }, head = e.head, ko = e.ko, puppet = e.puppet ~= nil })
+		end
 		if k == "hit" then
 			local big = e.head or e.ko
 			fx(self.sparks, e.pos, big and 0.75 or 0.5, 0.22, 0, true)
@@ -321,39 +334,109 @@ local function axis(self, prefix)
 	return v
 end
 
-local function drive_humans(self)
-	if not self.mode then
+-- Keyboard pad -> command. Presses are latched in on_input and handed out once,
+-- so a tap shorter than a physics step is never lost.
+local function pad_command(self, pad, cmd)
+	local mv = axis(self, "p" .. pad)
+	if pad == 1 and self.mode and MODES[self.mode].humans == 1 then
+		-- alone at the keyboard: the arrows walk too
+		mv = mv + axis(self, "p2")
+		if vmath.length(mv) > 1 then
+			mv = vmath.normalize(mv)
+		end
+	end
+	cmd.mx, cmd.mz, cmd.face = mv.x, mv.z, nil
+	cmd.buttons = self.latch[pad] or 0
+	self.latch[pad] = 0
+	-- same precision as a command that crossed the network
+	return Cmd.quantize(cmd)
+end
+
+-- rr.net=loop: a client and a host in this process over a lossy in-memory link.
+-- Player 1's pad feeds the client; the host hands the command to seat 1.
+local function net_loop_step(self)
+	local n = self.net
+	n.tick = n.tick + 1
+	n.client:poll()
+	for _ in ipairs(n.client:take_events()) do
+		n.events = n.events + 1
+	end
+	if n.client.seat then
+		n.client:send_input(n.tick, pad_command(self, 1, n.pad_cmd))
+	else
+		self.latch[1] = 0
+	end
+	n.loop:tick()
+	n.host:poll(n.tick)
+end
+
+local function capture_world(self, tick)
+	local snap = { tick = tick, phase = S.phase, timer = S.timer, round = S.round, sudden = self.sudden, puppets = {}, crates = {} }
+	for i = 1, 4 do
+		snap.puppets[i] = R.capture(self.pups[i])
+	end
+	for k, b in ipairs(self.crates) do
+		local pos = bullet3d.collision_object.get_position(b)
+		local rot = bullet3d.collision_object.get_rotation(b)
+		snap.crates[k] = { pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, rot.w }
+	end
+	return snap
+end
+
+-- Host side of the loop test: broadcast a snapshot every 3 steps and measure
+-- how far the client's decoded copy is from the real bodies.
+local function net_loop_snapshot(self)
+	local n = self.net
+	if n.tick % 3 ~= 0 then
 		return
 	end
-	local m = MODES[self.mode]
-	local locked = self.phase ~= "fight"
-	for i = 1, m.humans do
-		local p = self.pups[i]
-		local mv = axis(self, "p" .. i)
-		if m.humans == 1 then
-			mv = mv + axis(self, "p2")
-			if vmath.length(mv) > 1 then
-				mv = vmath.normalize(mv)
+	local snap = capture_world(self, n.tick)
+	n.sent_snaps[n.tick] = snap
+	n.sent_snaps[n.tick - 30] = nil
+	n.host:snapshot(snap)
+	local got = n.client.snaps[#n.client.snaps]
+	local ref = got and n.sent_snaps[got.tick]
+	if ref then
+		for i, p in ipairs(got.puppets) do
+			for k, b in ipairs(p.bodies) do
+				local r = ref.puppets[i].bodies[k]
+				for c = 1, 3 do
+					n.err = math.max(n.err, math.abs(b[c] - r[c]))
+				end
 			end
 		end
-		p.input.move = locked and vmath.vector3() or mv
-		p.input.face = nil
-		local near = R.nearest_enemy(p, self.pups, 2.2)
-		p.guard = near ~= nil
+	end
+	if n.tick % 120 == 0 then
+		local L = n.loop
+		print(string.format("net loop: tick %d, seat %s, packets %d (lost %d), %.1f KB/s, newest snap tick %d, events %d, max pos error %.4f m",
+			n.tick, tostring(n.client.seat), L.sent, L.dropped, L.bytes / n.tick * 60 / 1024, n.client:newest_tick() or 0, n.events, n.err))
 	end
 end
 
-local function human_action(self, who, what)
-	if self.phase ~= "fight" or not self.mode then
-		return
-	end
-	local p = self.pups[who]
-	if what == "punch" then
-		R.punch(p, self.ctx)
-	elseif what == "grab" then
-		R.grab(p, self.ctx)
-	elseif what == "jump" then
-		R.jump(p, self.ctx)
+local function gather_commands(self, dt)
+	for i = 1, 4 do
+		local p = self.pups[i]
+		local cmd = self.cmds[i]
+		local seat = i <= self.count and self.seats[i]
+		local locked = true
+		if not seat then
+			Cmd.clear(cmd)
+		elseif seat.kind == "pad" then
+			pad_command(self, seat.pad, cmd)
+			locked = self.phase ~= "fight" or not self.mode
+		elseif seat.kind == "remote" then
+			self.net.host:command(i, cmd)
+			locked = self.phase ~= "fight"
+		elseif seat.kind == "bot" then
+			locked = not (self.phase == "fight" or self.phase == "round_end")
+			if locked then
+				Cmd.clear(cmd)
+			else
+				Bot.update(self.bots[i], dt, self.ctx, cmd)
+			end
+		end
+		R.apply_command(p, cmd, self.ctx, locked)
+		p.guard = R.nearest_enemy(p, self.pups, 2.2) ~= nil
 	end
 end
 
@@ -396,6 +479,27 @@ local function setup(self)
 	end
 
 	self.ctx = { all = self.pups, crates = self.crates, events = {}, power = 1 }
+	self.cmds = {}
+	for i = 1, 4 do
+		self.cmds[i] = Cmd.new()
+	end
+	self.latch = { 0, 0 }
+	self.seats = {}
+	-- test hook: --config=rr.net=loop sends player 1 through the P2P code path
+	if sys.get_config_string("rr.net", "") == "loop" then
+		local loop = Loop.new({
+			lag = sys.get_config_int("rr.net_lag", 3),
+			jitter = 1,
+			loss = sys.get_config_number("rr.net_loss", 0.1),
+			seed = 7,
+		})
+		self.net = {
+			loop = loop,
+			host = Session.host(loop:endpoint("host"), { seats = { 1 } }),
+			client = Session.client(loop:endpoint("peer"), "host", "loop"),
+			tick = 0, err = 0, events = 0, sent_snaps = {}, pad_cmd = Cmd.new(),
+		}
+	end
 	self.seed = 20261209
 	self.puffs = make_pool("#puff", 28)
 	self.sparks = make_pool("#spark", 8)
@@ -433,20 +537,15 @@ function fixed_update(self, dt)
 	audio.tick(dt)
 	self.phase_t = (self.phase_t or 0) + dt
 
-	drive_humans(self)
-	local fighting = self.phase == "fight" or self.phase == "round_end" or self.phase == "match_end"
-	for i, b in pairs(self.bots) do
-		if fighting and self.phase ~= "match_end" then
-			Bot.update(b, dt, self.ctx)
-		else
-			b.p.input.move = vmath.vector3()
-			b.p.input.face = nil
-		end
-		local near = R.nearest_enemy(b.p, self.pups, 2.2)
-		b.p.guard = near ~= nil
+	if self.net then
+		net_loop_step(self)
 	end
+	gather_commands(self, dt)
 	for i = 1, 4 do
 		R.step(self.pups[i], dt, self.ctx)
+	end
+	if self.net then
+		net_loop_snapshot(self)
 	end
 	impacts(self)
 	handle_events(self)
@@ -638,19 +737,15 @@ function on_input(self, action_id, action)
 	if not m then
 		return
 	end
-	local solo = m.humans == 1
-	if action_id == H.p1_punch or (solo and action_id == H.p2_punch) then
-		human_action(self, 1, "punch")
-	elseif action_id == H.p1_grab or (solo and action_id == H.p2_grab) then
-		human_action(self, 1, "grab")
-	elseif action_id == H.p1_jump or (solo and action_id == H.p2_jump) then
-		human_action(self, 1, "jump")
-	elseif not solo and action_id == H.p2_punch then
-		human_action(self, 2, "punch")
-	elseif not solo and action_id == H.p2_grab then
-		human_action(self, 2, "grab")
-	elseif not solo and action_id == H.p2_jump then
-		human_action(self, 2, "jump")
+	-- latch presses per pad; alone at the keyboard, player 2's keys also drive pad 1
+	local pad2 = m.humans == 1 and 1 or 2
+	local press = {
+		[H.p1_jump] = { 1, Cmd.JUMP }, [H.p1_punch] = { 1, Cmd.PUNCH }, [H.p1_grab] = { 1, Cmd.GRAB },
+		[H.p2_jump] = { pad2, Cmd.JUMP }, [H.p2_punch] = { pad2, Cmd.PUNCH }, [H.p2_grab] = { pad2, Cmd.GRAB },
+	}
+	local hit = press[action_id]
+	if hit and self.phase == "fight" then
+		self.latch[hit[1]] = Cmd.add(self.latch[hit[1]] or 0, hit[2])
 	end
 end
 

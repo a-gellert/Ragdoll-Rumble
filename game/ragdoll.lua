@@ -13,6 +13,7 @@
 -- the controller knowing about any of them.
 local C = require "game.config"
 local arena = require "game.arena"
+local Cmd = require "game.command"
 
 local M = {}
 
@@ -742,6 +743,68 @@ function M.step(p, dt, ctx)
 		step_getup(p, dt, ctx)
 	else
 		step_limp(p, dt, ctx)
+	end
+end
+
+-- ------------------------------------------------------------------ commands
+-- The single entry point for intent (game/command.lua). Keyboard, bots and
+-- remote peers all end up here, so a puppet behaves the same whoever drives it.
+-- `locked` (intro, round end) keeps the puppet standing still and ignores buttons.
+function M.apply_command(p, cmd, ctx, locked)
+	if locked then
+		p.input.move = vmath.vector3()
+		p.input.face = nil
+		return
+	end
+	p.input.move = vmath.vector3(cmd.mx, 0, cmd.mz)
+	p.input.face = cmd.face and yaw_dir(cmd.face) or nil
+	if cmd.buttons ~= 0 then
+		if Cmd.has(cmd, Cmd.JUMP) then
+			M.jump(p, ctx)
+		end
+		if Cmd.has(cmd, Cmd.PUNCH) then
+			M.punch(p, ctx)
+		end
+		if Cmd.has(cmd, Cmd.GRAB) then
+			M.grab(p, ctx)
+		end
+	end
+end
+
+-- Yaw for a facing direction, in the convention of yaw_dir().
+function M.face_yaw(dir)
+	return math.atan2(-dir.x, -dir.z)
+end
+
+-- ------------------------------------------------------------------ snapshots
+-- Plain-number state for the net snapshot (game/net/proto.lua): no vmath
+-- objects, so it can be encoded and interpolated by pure Lua.
+function M.capture(p)
+	local s = { state = p.state, daze = p.daze, flash = p.flash, bodies = {} }
+	for k, name in ipairs(PARTS) do
+		local b = p.body[name]
+		local pos, rot = co.get_position(b), co.get_rotation(b)
+		s.bodies[k] = { pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, rot.w }
+	end
+	return s
+end
+
+-- Client side: pose the puppet as the host saw it. The bodies keep simulating
+-- between snapshots, so velocities are zeroed and the torso floats; the next
+-- snapshot corrects any drift. (A client never calls M.step.)
+function M.apply_snapshot(p, s)
+	p.state = s.state
+	p.daze = s.daze
+	p.flash = math.max(p.flash, s.flash)
+	if #s.bodies ~= #PARTS then
+		return
+	end
+	for k, name in ipairs(PARTS) do
+		local b, v = p.body[name], s.bodies[k]
+		co.set_position(b, vmath.vector3(v[1], v[2], v[3]))
+		co.set_rotation(b, vmath.quat(v[4], v[5], v[6], v[7]))
+		rb.set_linear_velocity(b, ZERO)
+		rb.set_angular_velocity(b, ZERO)
 	end
 end
 

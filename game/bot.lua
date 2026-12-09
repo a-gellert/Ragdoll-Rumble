@@ -1,9 +1,11 @@
 -- CPU fighter: chase, punch, grab the dazed, carry them to the edge, throw.
+-- Output is a command per step, exactly like a keyboard or a remote peer.
 -- Uses its own seeded RNG so a match replays the same way for the same seed.
 local C = require "game.config"
 local R = require "game.ragdoll"
 local arena = require "game.arena"
 local rng = require "game.rng"
+local Cmd = require "game.command"
 
 local M = {}
 
@@ -50,49 +52,61 @@ local function pick_target(b, all)
 	return best
 end
 
-function M.update(b, dt, ctx)
+-- Fills `cmd` (game/command.lua) like a player would: the bot never touches the
+-- puppet directly, so bots and humans go through the same rules.
+function M.update(b, dt, ctx, cmd)
+	Cmd.clear(cmd)
 	local p = b.p
-	p.input.move = vmath.vector3()
-	p.input.face = nil
 	if p.state ~= "stand" then
 		b.carry_t = 0
-		return
+		return cmd
 	end
 	local pos = R.pos(p)
 	b.think = b.think - dt
 	b.attack_t = b.attack_t - dt
 	b.jump_t = b.jump_t - dt
+	local move = vmath.vector3()
+	local face
+
+	local function finish()
+		if vmath.length(move) > 1 then
+			move = vmath.normalize(move)
+		end
+		cmd.mx, cmd.mz = move.x, move.z
+		cmd.face = face and R.face_yaw(face) or nil
+		return cmd
+	end
+	local function press(flag)
+		cmd.buttons = Cmd.add(cmd.buttons, flag)
+	end
 
 	-- holding a crate: turn to the target and throw it at them, not off the roof
 	if p.grab and not p.grab.puppet then
 		b.carry_t = b.carry_t + dt
 		local q = b.target and R.active(b.target) and b.target or pick_target(b, ctx.all)
-		local d = q and (R.pos(q) - pos) or p.fwd
+		local d = q and (R.pos(q) - pos) or vmath.vector3(p.fwd)
 		d.y = 0
-		local dir = vmath.length(d) > 1e-3 and vmath.normalize(d) or p.fwd
-		p.input.face = dir
-		if vmath.dot(p.fwd, dir) > 0.9 or b.carry_t > 1.2 then
-			R.throw(p, ctx)
-			b.carry_t = 0
+		face = vmath.length(d) > 1e-3 and vmath.normalize(d) or p.fwd
+		if vmath.dot(p.fwd, face) > 0.9 or b.carry_t > 1.2 then
+			press(Cmd.GRAB) -- grab while holding = throw
 			b.attack_t = 0.6
 		end
-		return
+		return finish()
 	end
 
 	-- carrying someone: walk to the nearest edge and throw them off
 	if p.grab then
 		b.carry_t = b.carry_t + dt
 		local edge, out = edge_info(pos)
-		p.input.move = out * 0.9
+		move = out * 0.9
 		if edge < 2.4 or b.carry_t > 1.3 then
-			p.input.face = out
+			face = out
 			if vmath.dot(p.fwd, out) > 0.8 or b.carry_t > 1.8 then
-				R.throw(p, ctx)
-				b.carry_t = 0
+				press(Cmd.GRAB)
 				b.attack_t = 0.5
 			end
 		end
-		return
+		return finish()
 	end
 	b.carry_t = 0
 
@@ -103,7 +117,7 @@ function M.update(b, dt, ctx)
 	end
 	local q = b.target
 	if not q then
-		return
+		return finish()
 	end
 
 	local d = R.pos(q) - pos
@@ -113,34 +127,31 @@ function M.update(b, dt, ctx)
 	local side = vmath.vector3(-dir.z, 0, dir.x) * b.strafe
 
 	if dist > 1.35 then
-		p.input.move = dir + side * 0.25
+		move = dir + side * 0.25
 	else
-		p.input.move = side * 0.35
-		p.input.face = dir
+		move = side * 0.35
+		face = dir
 	end
 
 	-- never walk off the roof on purpose
 	local edge, out = edge_info(pos)
 	if edge < 1.6 then
-		local push = vmath.dot(p.input.move, out)
+		local push = vmath.dot(move, out)
 		if push > 0 then
-			p.input.move = p.input.move - out * (push + 0.6)
+			move = move - out * (push + 0.6)
 		end
-	end
-	if vmath.length(p.input.move) > 1 then
-		p.input.move = vmath.normalize(p.input.move)
 	end
 
 	-- a dropkick now and then from mid range: jump, then punch at the top of the arc
 	if b.kick_t then
 		b.kick_t = b.kick_t - dt
-		p.input.face = dir
+		face = dir
 		if b.kick_t <= 0 then
 			b.kick_t = nil
-			R.punch(p, ctx)
+			press(Cmd.PUNCH)
 		end
 	elseif dist > 2.0 and dist < 3.0 and b.attack_t <= 0 and b.rng:next() < 0.02 * b.skill then
-		R.jump(p, ctx)
+		press(Cmd.JUMP)
 		b.kick_t = 0.16
 		b.attack_t = 1.2
 	end
@@ -148,9 +159,9 @@ function M.update(b, dt, ctx)
 	if dist < 1.7 and b.attack_t <= 0 then
 		local reeling = q.state == "ko" or q.daze > 0.55
 		if reeling and b.rng:next() < 0.55 then
-			R.grab(p, ctx)
+			press(Cmd.GRAB)
 		else
-			R.punch(p, ctx)
+			press(Cmd.PUNCH)
 		end
 		-- slower reactions for lower skill
 		b.attack_t = b.rng:range(0.3, 0.75) * (1.6 - b.skill)
@@ -159,9 +170,10 @@ function M.update(b, dt, ctx)
 	-- hop over clutter when stuck
 	local v = bullet3d.rigid_body.get_linear_velocity(p.body.torso)
 	if b.jump_t <= 0 and dist > 2 and vmath.length(vmath.vector3(v.x, 0, v.z)) < 0.4 then
-		R.jump(p, ctx)
+		press(Cmd.JUMP)
 		b.jump_t = b.rng:range(2, 4)
 	end
+	return finish()
 end
 
 return M

@@ -66,10 +66,12 @@ fs.mkdirSync(OUT, { recursive: true });
 
 function patchedIndex() {
   let html = fs.readFileSync(path.join(BUNDLE, 'index.html'), 'utf8');
-  const args = [];
+  // engine_arguments replaces dmloader's defaults, so keep its one default:
+  // without it every GL call is verified and the run drops to ~1.5 fps
+  const args = ['--verify-graphics-calls=false'];
   if (opt.lang) args.push(`--config=duel.lang=${opt.lang}`);
   if (opt.cfg) for (const kv of opt.cfg.split(',')) args.push(`--config=${kv}`);
-  if (args.length) {
+  if (args.length > 1) {
     const re = /(<script id=["']engine-setup["'][^>]*>)/;
     if (!re.test(html)) console.error('WARN: engine-setup script tag not found, parameters not injected');
     html = html.replace(re, `$1\nCUSTOM_PARAMETERS["engine_arguments"] = ${JSON.stringify(args)};`);
