@@ -163,8 +163,10 @@ const PARTS = [
   { name: "head", mesh: "head", pos: [0, 2.41, 0], half: [0.21, 0.21, 0.21], mass: 2, friction: 0.6 },
   { name: "arm_l", mesh: "arm", pos: [-0.43, 1.8, 0], half: [0.08, 0.4, 0.08], mass: 2.5, friction: 0.6 },
   { name: "arm_r", mesh: "arm", pos: [0.43, 1.8, 0], half: [0.08, 0.4, 0.08], mass: 2.5, friction: 0.6 },
-  { name: "leg_l", mesh: "leg", pos: [-0.18, 0.6, 0], half: [0.1, 0.6, 0.1], mass: 2, friction: 0.9 },
-  { name: "leg_r", mesh: "leg", pos: [0.18, 0.6, 0], half: [0.1, 0.6, 0.1], mass: 2, friction: 0.9 },
+  { name: "thigh_l", mesh: "thigh", pos: [-0.18, 0.9, 0], half: [0.1, 0.3, 0.1], mass: 1.2, friction: 0.7 },
+  { name: "thigh_r", mesh: "thigh", pos: [0.18, 0.9, 0], half: [0.1, 0.3, 0.1], mass: 1.2, friction: 0.7 },
+  { name: "shin_l", mesh: "shin", pos: [-0.18, 0.3, 0], half: [0.09, 0.3, 0.09], mass: 0.9, friction: 0.9 },
+  { name: "shin_r", mesh: "shin", pos: [0.18, 0.3, 0], half: [0.09, 0.3, 0.09], mass: 0.9, friction: 0.9 },
 ];
 PUPPET_GROUPS.forEach((g, i) => {
   const [sx, sz] = SPAWNS[i];

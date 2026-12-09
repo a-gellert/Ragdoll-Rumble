@@ -1,7 +1,8 @@
--- One ragdoll puppet: six rigid bodies, five cone-twist joints and a controller.
+-- One ragdoll puppet: eight rigid bodies (torso, head, two arms, two thighs,
+-- two shins), seven cone-twist joints (neck, shoulders, hips, knees) and a controller.
 --
 -- States
---   stand  controlled: torso velocity-driven, rotation locked, hips trace a walk cycle
+--   stand  controlled: torso velocity-driven, rotation locked, hips and knees trace a walk cycle
 --   ko     limp: real gravity on the torso, no motors (after a knockout, throw or fall)
 --   held   limp while another puppet holds it; wriggles free after HOLD_TIME
 --   getup  torso is steered upright and lifted back to standing height
@@ -19,8 +20,12 @@ local co = bullet3d.collision_object
 local rb = bullet3d.rigid_body
 local cons = bullet3d.constraint
 
-local PARTS = { "torso", "head", "arm_l", "arm_r", "leg_l", "leg_r" }
-local LIMBS = { "arm_l", "arm_r", "leg_l", "leg_r" }
+local PARTS = { "torso", "head", "arm_l", "arm_r", "thigh_l", "thigh_r", "shin_l", "shin_r" }
+local LIMBS = { "arm_l", "arm_r", "thigh_l", "thigh_r", "shin_l", "shin_r" }
+local LEGS = {
+	{ thigh = "thigh_l", shin = "shin_l" },
+	{ thigh = "thigh_r", shin = "shin_r" },
+}
 M.PARTS = PARTS
 
 local LAYOUT = {}
@@ -178,10 +183,13 @@ function M.new(index, world, ground_bits)
 		link(B.torso, B.head, vmath.vector3(0, 0.5, 0), vmath.vector3(0, -0.21, 0), 0, 0),
 		link(B.torso, B.arm_l, vmath.vector3(-0.35, 0.5, 0), vmath.vector3(0.08, 0.4, 0), 1.2, 0.6),
 		link(B.torso, B.arm_r, vmath.vector3(0.35, 0.5, 0), vmath.vector3(-0.08, 0.4, 0), 1.2, 0.6),
-		link(B.torso, B.leg_l, vmath.vector3(-0.18, -0.5, 0), vmath.vector3(0, 0.6, 0), 0.6, 0.2),
-		link(B.torso, B.leg_r, vmath.vector3(0.18, -0.5, 0), vmath.vector3(0, 0.6, 0), 0.6, 0.2),
+		link(B.torso, B.thigh_l, vmath.vector3(-0.18, -0.5, 0), vmath.vector3(0, 0.3, 0), 0.6, 0.2),
+		link(B.torso, B.thigh_r, vmath.vector3(0.18, -0.5, 0), vmath.vector3(0, 0.3, 0), 0.6, 0.2),
+		-- knees: cone limits are symmetric, the knee motor keeps the bend backwards
+		link(B.thigh_l, B.shin_l, vmath.vector3(0, -0.3, 0), vmath.vector3(0, 0.3, 0), 1.5, 0.1),
+		link(B.thigh_r, B.shin_r, vmath.vector3(0, -0.3, 0), vmath.vector3(0, 0.3, 0), 1.5, 0.1),
 	}
-	for _, name in ipairs({ "leg_l", "leg_r" }) do
+	for _, name in ipairs({ "thigh_l", "thigh_r", "shin_l", "shin_r" }) do
 		rb.set_angular_damping(B[name], 0.2)
 		rb.set_linear_damping(B[name], 0.1)
 	end
@@ -484,19 +492,24 @@ local function step_stand(p, dt, ctx)
 		p.phase = p.phase + WALK_RATE * dt * math.min(1, vmath.length(move))
 	end
 
-	-- hips
-	local tilt_sum = 0
-	for i, name in ipairs({ "leg_l", "leg_r" }) do
+	-- hips and knees; the body rests on whichever leg reaches lowest (the stance leg)
+	local reach = 0
+	for i, leg in ipairs(LEGS) do
 		local ph = p.phase + (i == 1 and 0 or math.pi)
-		local target = C.WALK_AMP * p.gait * math.sin(ph)
+		local hip = C.WALK_AMP * p.gait * math.sin(ph)
+		-- the knee bends while the leg swings forward (hip velocity > 0) to lift the foot
+		local bend = C.KNEE_AMP * p.gait * math.max(0, math.cos(ph))
 		if p.kick then
-			target = C.KICK_POSE
+			hip, bend = C.KICK_POSE, 0
 		elseif p.airborne then
-			target = (i == 1) and 0.5 or -0.1
+			hip = (i == 1) and 0.5 or -0.1
+			bend = C.KNEE_AIR * ((i == 1) and 1.2 or 0.8)
 		end
-		swing(p, name, f, axis, target, C.HIP_KP, C.HIP_KD, C.HIP_MAX)
-		local _, tilt = limb_angles(p, name, f)
-		tilt_sum = tilt_sum + tilt
+		swing(p, leg.thigh, f, axis, hip, C.HIP_KP, C.HIP_KD, C.HIP_MAX)
+		swing(p, leg.shin, f, axis, hip - bend, C.KNEE_KP, C.KNEE_KD, C.KNEE_MAX)
+		local _, t1 = limb_angles(p, leg.thigh, f)
+		local _, t2 = limb_angles(p, leg.shin, f)
+		reach = math.max(reach, C.THIGH_LEN * math.cos(t1) + C.SHIN_LEN * math.cos(t2))
 	end
 
 	-- arms: punch timeline, grab pose, guard while an enemy is near, else counter-swing
@@ -520,8 +533,8 @@ local function step_stand(p, dt, ctx)
 	if k then
 		k.t = k.t + dt
 		if not k.hit and k.t > 0.08 then
-			for _, leg in ipairs({ "leg_l", "leg_r" }) do
-				local foot = co.get_position(p.body[leg]) + vmath.rotate(co.get_rotation(p.body[leg]), vmath.vector3(0, -0.5, 0))
+			for _, leg in ipairs({ "shin_l", "shin_r" }) do
+				local foot = co.get_position(p.body[leg]) + vmath.rotate(co.get_rotation(p.body[leg]), vmath.vector3(0, -0.25, 0))
 				for _, q in ipairs(ctx.all) do
 					if not k.hit and q ~= p and M.active(q) then
 						local d = box_query(q.body.torso, LAYOUT.torso.half, foot)
@@ -557,7 +570,7 @@ local function step_stand(p, dt, ctx)
 
 	-- the torso rides on the legs: spreading the hips lowers the body
 	local ground = ground_probe(p, tp)
-	local target_y = ground and (ground + C.ROOT_Y - C.LEG_LEN * (1 - math.cos(tilt_sum / 2)))
+	local target_y = ground and (ground + C.ROOT_Y - (C.LEG_LEN - reach))
 	if p.airborne then
 		p.vy = p.vy - C.GRAVITY * dt
 		if target_y and p.vy <= 0 and tp.y <= target_y then
@@ -668,7 +681,11 @@ local function step_getup(p, dt, ctx)
 	local f = yaw_dir(p.yaw)
 	local axis = vmath.vector3(f.z, 0, -f.x)
 	for _, name in ipairs(LIMBS) do
-		swing(p, name, f, axis, 0, C.HIP_KP, C.HIP_KD, C.HIP_MAX)
+		if name:sub(1, 4) == "shin" then
+			swing(p, name, f, axis, 0, C.KNEE_KP, C.KNEE_KD, C.KNEE_MAX)
+		else
+			swing(p, name, f, axis, 0, C.HIP_KP, C.HIP_KD, C.HIP_MAX)
+		end
 	end
 
 	if (angle < 0.15 and math.abs(dy) < 0.25) or p.getup_t > C.GETUP_TIME then

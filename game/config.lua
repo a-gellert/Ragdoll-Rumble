@@ -2,7 +2,9 @@
 return {
 	-- body and locomotion (see docs/features/ragdoll-locomotion)
 	ROOT_Y = 1.7,          -- torso centre above the feet with straight legs
-	LEG_LEN = 1.2,
+	LEG_LEN = 1.2,         -- thigh 0.6 + shin 0.6
+	THIGH_LEN = 0.6,
+	SHIN_LEN = 0.6,
 	MOVE_SPEED = 2.8,
 	TURN_RATE = 7,
 	GRAVITY = 20,
@@ -16,6 +18,10 @@ return {
 	OUT_Y = -5,            -- below this the puppet has left the roof
 	WALK_AMP = 0.42,
 	HIP_KP = 300, HIP_KD = 25, HIP_MAX = 45,
+	-- knees: the shin is driven to (thigh pitch - bend); bend peaks while the leg swings forward
+	KNEE_AMP = 0.75,
+	KNEE_KP = 110, KNEE_KD = 9, KNEE_MAX = 24,
+	KNEE_AIR = 0.9,        -- tuck while airborne
 	ARM_AMP = 0.3,
 	ARM_KP = 18, ARM_KD = 4, ARM_MAX = 10,
 	GAIT_BLEND = 8,

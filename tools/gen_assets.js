@@ -317,10 +317,16 @@ function arm() {
   return m;
 }
 
-function leg() {
-  const m = capsule(0.115, 0.485, (c) => (c[1] > 0.5 ? "denim" : "denim"), 14, 5);
-  m.recolor((c) => (c[1] < -0.36 ? "T40" : null)); // sock line
-  m.add(roundedBox(0.13, 0.085, 0.2, 0.07, (c) => (c[1] < -0.045 ? "sole" : "shoe"), 4), { t: [0, -0.52, -0.055] });
+// Legs are two bodies (thigh + shin) joined at the knee; the capsules overlap
+// past the joint so a bent knee stays closed.
+function thigh() {
+  return capsule(0.115, 0.23, "denim", 14, 5);
+}
+
+function shin() {
+  const m = capsule(0.107, 0.2, "denim", 14, 5);
+  m.recolor((c) => (c[1] < -0.12 ? "T40" : null)); // sock line
+  m.add(roundedBox(0.13, 0.085, 0.2, 0.07, (c) => (c[1] < -0.045 ? "sole" : "shoe"), 4), { t: [0, -0.255, -0.055] });
   return m;
 }
 
@@ -434,7 +440,8 @@ function main() {
   out.push(writeGltf("head", head()));
   out.push(writeGltf("torso", torso()));
   out.push(writeGltf("arm", arm()));
-  out.push(writeGltf("leg", leg()));
+  out.push(writeGltf("thigh", thigh()));
+  out.push(writeGltf("shin", shin()));
   out.push(writeGltf("crate", crate()));
   out.push(writeGltf("ac_unit", acUnit()));
   out.push(writeGltf("vent", vent()));

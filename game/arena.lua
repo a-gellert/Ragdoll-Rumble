@@ -13,7 +13,9 @@ return {
 		{ name = "head", x = 0, y = 2.41, z = 0, hx = 0.21, hy = 0.21, hz = 0.21 },
 		{ name = "arm_l", x = -0.43, y = 1.8, z = 0, hx = 0.08, hy = 0.4, hz = 0.08 },
 		{ name = "arm_r", x = 0.43, y = 1.8, z = 0, hx = 0.08, hy = 0.4, hz = 0.08 },
-		{ name = "leg_l", x = -0.18, y = 0.6, z = 0, hx = 0.1, hy = 0.6, hz = 0.1 },
-		{ name = "leg_r", x = 0.18, y = 0.6, z = 0, hx = 0.1, hy = 0.6, hz = 0.1 },
+		{ name = "thigh_l", x = -0.18, y = 0.9, z = 0, hx = 0.1, hy = 0.3, hz = 0.1 },
+		{ name = "thigh_r", x = 0.18, y = 0.9, z = 0, hx = 0.1, hy = 0.3, hz = 0.1 },
+		{ name = "shin_l", x = -0.18, y = 0.3, z = 0, hx = 0.09, hy = 0.3, hz = 0.09 },
+		{ name = "shin_r", x = 0.18, y = 0.3, z = 0, hx = 0.09, hy = 0.3, hz = 0.09 },
 	},
 }
