@@ -1,6 +1,7 @@
 # Ragdoll Rumble
 
-3D ragdoll brawler prototype for HTML5. Defold 1.14 + Bullet 3D physics.
+Rooftop ragdoll brawler for HTML5: up to four floppy puppets punch, grab and
+throw each other off a city roof. Defold 1.14 + Bullet 3D physics.
 
 Design docs: [`docs/GDD.md`](docs/GDD.md).
 
@@ -17,92 +18,130 @@ Do **not** open `bundle/web/.../index.html` directly. Browsers block the
 wasm/archive load from `file://`; the page stays black. It must be served over
 HTTP.
 
+## Modes
+
+Pick on the title screen by click or keys `1`–`4`. While the menu is open,
+four bots fight in the background.
+
+| Key | Mode | Fighters |
+|---|---|---|
+| `1` | 1 player | you vs three bots |
+| `2` | Duel | you vs one bot |
+| `3` | 2 players | two humans + two bots |
+| `4` | 2 players: duel | human vs human |
+
+A round ends when one fighter (or nobody) is left on the roof. First to
+**3 round wins** takes the match. After 60 s of a round, sudden death: every
+hit pushes 1.6× harder. When all humans are out, the bots finish the round
+at 2.2× speed.
+
 ## Controls
 
-- `WASD` / arrows — move; the puppet turns towards the input direction
-- `Space` — jump
-- `E` — grab the dummy / press again to throw it
-- `R` — reset the puppet and the dummy
+| | Player 1 | Player 2 |
+|---|---|---|
+| Move | `WASD` | arrows |
+| Jump | `Space` | `Enter` / `Num0` |
+| Punch | `F` / `J` | `.` / `Num1` |
+| Grab / throw | `E` / `K` | `/` / `Num2` |
+
+- With one human, player 1 can use either set of keys, plus the left mouse
+  button to punch and the right one to grab.
+- `Esc` / `P` — pause (resume or back to menu). On the match-end screen
+  `Space` / `Enter` plays again and `Esc` goes to the menu.
 - Click the canvas once to give the page input focus.
 
-## Movement
+## Combat
 
-- The torso is a dynamic body with **per-body gravity disabled**. It is driven
-  by `set_linear_velocity`, not teleported, so the joints do not snap.
-- Torso rotation is locked (`angular factor = 0`). Turning is a slow yaw applied
-  to the transform (`TURN_RATE = 3 rad/s`); a physical yaw torque tore the arms
-  off their joints.
-- **Legs step.** Each hip gets a torque PD that traces a walk cycle
-  (`WALK_AMP = 0.4 rad`), left and right half a cycle apart, the swing axis
-  perpendicular to the movement direction.
-- **The torso rides on the legs.** Its target height is computed from the
-  measured leg tilt: `ROOT_Y - LEG_LEN * (1 - cos(tilt))`. Spreading the legs
-  lowers the body, so the walk has a natural bob and the feet stay on the floor.
-- Cadence is derived from the stride length, not guessed:
-  `WALK_RATE = pi * MOVE_SPEED / (2 * LEG_LEN * sin(WALK_AMP))`.
-- Arms counter-swing the legs; the right arm holds the grab pose while carrying.
-- Fixed physics/update step at 60 Hz.
-- Camera follows the torso with exponential smoothing (`FOLLOW = 12`).
-- Jump: vertical velocity on the root, gravity in the controller; the legs tuck
-  while airborne.
+- **Punch** alternates arms, auto-aims at the nearest enemy in front
+  (~72° either side, 2.8 m) and lunges a little. Hits fill the target's
+  **daze bar**; head hits count more. A full bar knocks the puppet out:
+  it goes limp for 2.4 s, then gets up.
+- **Dropkick**: punch while airborne. Forward burst, feet first, 1.8× knock
+  and daze, but the kicker lands on their back.
+- **Grab** takes the nearest point of an enemy's torso or head (or a crate)
+  within 0.85 m of the hand with a real `point_to_point` joint. The held
+  puppet goes limp and wriggles free after 1.4 s. **Throw** sends it at
+  9.5 m/s forward + 5.5 m/s up; a thrown puppet stays knocked out briefly.
+- **Out**: a puppet with no roof under its feet for 0.3 s goes limp and
+  falls; below y = −5 it is out of the round.
+- Bots chase and strafe, punch, dropkick from mid range, grab dazed
+  targets, carry them to the nearest edge and throw them off. Bots use a
+  seeded RNG instead of `math.random`.
 
-## Grab and throw
+## Look and sound
 
-- `E` looks for the dummy within `GRAB_RANGE = 1.1 m` of the right hand.
-- The grab is a real `point_to_point` constraint between the hand and the nearest
-  point on the dummy's box (the local point is clamped to the box extents), not a
-  magnet.
-- Second `E` destroys the constraint and applies `THROW_SPEED = 9 m/s` along the
-  body's facing plus `THROW_UP = 4 m/s`, scaled by the dummy's mass.
-- The dummy is two bodies (2 kg body + 0.8 kg head) welded with a cone-twist
-  joint; it stands on the floor, can be pushed over and can be thrown.
-
-## Current state
-
-- Six-part puppet: torso, head, two arms, two legs.
-- Cone-twist joints: neck, shoulders, hips (`collide_connected = false`).
-- Hip PD walk cycle at 2.6 m/s with a leg-driven body bob.
-- Turning, jumping, grabbing and throwing a dummy.
-- HTML5 build: 3.59 MB. Headless smoke: 0 Lua/JS errors.
-
-## Known limitations
-
-- Root gravity is disabled and torso rotation is locked — lab cheats. The body
-  height is servo-driven; it is not held up by real contact forces.
-- Legs are single-segment (no knee), so the step is a pendulum swing.
-- Limbs can look detached for a moment under violent torque; arm/hip torques are
-  capped low (14–45 N·m) and `clear_forces` runs before every `apply_torque`.
-  Without `clear_forces` the torque accumulates and limbs fly off.
-- Only one dummy exists; grabbing other players is not implemented.
-- The dummy tips over easily when the player walks into it.
+- Custom render pipeline: 2048 shadow map from an orthographic sun with
+  3×3 PCF, gradient sky with clouds, toon-lit puppets with an inverted-hull
+  outline, procedural building facades, distance fog.
+- Every mesh, texture, sound and the level itself are generated by scripts
+  in `tools/` (no hand-made assets).
+- Hit flash, dust puffs, sparks, dizzy stars, camera trauma shake,
+  knockout slow motion.
+- 21 synthesized sounds (punches, thuds, KO, crowd, bell, music and wind
+  loops), 16 kHz.
 
 ## Structure
 
-- `main/main.collection` — floor, six puppet parts, dummy, controller, camera.
-- `main/torso.go`, `head.go`, `arm.go`, `leg.go` — part prototypes.
-- `main/dummy_body.go`, `main/dummy_head.go` — grab target.
-- `main/puppet.go`, `main/puppet.script` — joints, movement, grab and throw.
-- `main/ground.go` — static collision box (explicit half extents).
-- `main/camera.go`, `main/camera.script` — perspective camera, smoothed follow.
-- `assets/textures/*.png`, `assets/materials/prop.material` — 1x1 tints.
-- `docs/` — GDD and feature notes.
+- `main/boot.collection`, `boot.script`: loads `main.collection` through a
+  proxy; owns pause, KO slow motion and fast-forward via `set_time_step`.
+- `main/main.collection`: **generated** by `tools/gen_level.js` (roof,
+  props, crates, skyline, four puppets, camera, audio).
+- `main/game.script`: director (modes, rounds, input, bots, effects,
+  camera target).
+- `main/hud.gui`, `hud.gui_script`: HUD built from code (menu, fighter
+  cards with daze bars, banners, pause and match-end panels).
+- `main/camera.script`: smoothed follow + trauma shake.
+- `game/ragdoll.lua`: the puppet (bodies, joints, walking, punch, dropkick,
+  grab/throw, knockout, getup).
+- `game/bot.lua`: CPU fighter. `game/rng.lua`: Park-Miller RNG.
+- `game/config.lua`: all tuning numbers.
+- `game/arena.lua`: **generated** roof size, spawns and part layout.
+- `game/state.lua`: shared state between `game.script`, the HUD and boot.
+- `game/i18n.lua`: ru/en strings. `game/audio.lua`: rate-limited sounds.
+- `render/game.render_script`: shadow, sky, lit, outline, fx and GUI passes.
+- `assets/shaders/`, `assets/materials/`: lit, toon, building, shadow,
+  outline, sky.
+
+## Tools
+
+| Script | Does |
+|---|---|
+| `tools/build.ps1 [-Variant release]` | Bob build to `bundle/web` |
+| `tools/play.ps1` | serve the bundle on :8080 (builds if missing) |
+| `node tools/gen_assets.js` | palette, glTF meshes, UI textures + atlas |
+| `node tools/gen_level.js` | `main/main.collection`, fx objects, `game/arena.lua` |
+| `node tools/gen_sfx.js` | WAV + `.sound` files + `main/audio.go` |
+| `node tools/gen_font.js` | `.font` files with the glyphs used by i18n |
+| `tools/test.ps1` | Lua unit tests in LuaJIT (`tests/`) |
+| `tools/smoke.ps1` | headless Edge run: Lua/JS error count + screenshots |
+| `tools/contact_sheet.ps1` | grid of captured frames |
+
+Smoke steps: `wait:s`, `shot:name`, `key:Code`, `hold:Code,s`, `down:Code`,
+`up:Code`, `click:x,y`, `press:x,y` / `release:x,y`, `startcast:name`,
+`stopcast`. `-Cfg "rr.wins=1,rr.speed=2.5"` sets test hooks: `rr.wins`
+overrides the wins per match, `rr.speed` runs the whole game faster.
+
+Sizes (2026-12-09): release bundle 4.65 MB, debug 5.13 MB.
 
 ## Notes
 
 - Defold 1.14 uses `bullet3d.*` for 3D physics. `physics.*` is Box2D / 2D.
-- `[physics] type = 3D` in `game.project` is required. Without it the engine
-  silently runs Box2D and Z-axis forces do nothing.
-- 3D collision shapes are scaled by the game object scale, but uniformly by the
-  **smallest** scale component. Keep the collision GO at scale 1 and set shape
-  half extents explicitly; scale only the visual GO.
-- Collision masks are **repeated fields**, not comma lists:
-  `mask: "ground"` then another `mask: "prop"`. `mask: "ground,prop"` is hashed
-  as one group name and silently collides with nothing.
-- `bullet3d.world.set_gravity` applies to every body; per-body gravity is set on
-  the torso only.
+- `[physics] type = 3D` in `game.project` is required.
+- 3D collision shapes ignore the game object's non-uniform scale: keep
+  colliders at scale 1 and set half extents explicitly.
+- Collision masks are **repeated fields** (`mask: "a"` then `mask: "b"`);
+  `mask: "a,b"` is hashed as one group name and collides with nothing.
+- `get_collision_filter_group` works only after bodies join the world, so
+  puppet setup runs on the first update, not in `init`.
+- A proxied collection with time step 0 still gets `update(dt = 0)`; code
+  there must not consume requests meant for the boot script.
+- glTF accessor `min`/`max` must be exact float32 values or the importer
+  rejects the mesh.
+- Gameplay never calls `math.random`; it is used only for effect jitter and sound pitch.
 
-## Next
+## Known limitations
 
-1. Two-player local input and player-vs-player grabbing.
-2. Rooftop arena with a fall-out KO and round flow.
-3. Remove the height servo and let the legs carry the weight.
+- Legs are single-segment (no knee), the step is a pendulum swing.
+- Headless smoke runs at ~10 fps (software GL); real-GPU frame rate and
+  two humans on one keyboard are not measured yet.
+- Keyboard and mouse only; no touch or gamepad.
