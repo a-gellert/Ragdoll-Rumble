@@ -7,7 +7,7 @@ local C = require "game.config"
 local R = require "game.ragdoll"
 local Bot = require "game.bot"
 local S = require "game.state"
-local arena = require "game.arena"
+local Arenas = require "game.arena"
 local audio = require "game.audio"
 local i18n = require "game.i18n"
 local Cmd = require "game.command"
@@ -22,7 +22,6 @@ local MODES = {
 	versus = { humans = 2, fighters = 2 },
 }
 local MODE_ORDER = { "solo", "duel", "duo", "versus" }
-local DUEL_SPAWNS = { { x = -3.2, z = 0.4 }, { x = 3.2, z = 0.4 } }
 local CAM_DIR = vmath.normalize(vmath.vector3(0, 0.62, 1))
 
 local H = {
@@ -93,9 +92,53 @@ end
 
 local function spawn_point(self, slot)
 	if self.count == 2 then
-		return DUEL_SPAWNS[slot]
+		return self.arena.duel[slot]
 	end
-	return arena.spawns[slot]
+	return self.arena.spawns[slot]
+end
+
+-- ------------------------------------------------------------------ arenas
+-- Every round gets an arena: a collection spawned from "#arena_<id>". Its
+-- collision objects join the physics world a frame later, so the round is
+-- reset in bind_arena() once the crates can be found.
+local function pick_arena(self)
+	local n = #Arenas.list
+	if self.arena_forced then
+		return self.arena_forced
+	end
+	-- own Park-Miller stream (seeded from the clock, so every session differs);
+	-- never the same arena twice in a row
+	self.arena_seed = (self.arena_seed * 48271) % 2147483647
+	local r = math.floor(self.arena_seed / 7)
+	local k = 1 + r % n
+	if self.arena_k and n > 1 then
+		k = 1 + r % (n - 1)
+		if k >= self.arena_k then
+			k = k + 1
+		end
+	end
+	return k
+end
+
+local function load_arena(self, k)
+	-- nothing may hold a crate or a joint into the old arena when it goes
+	for _, p in ipairs(self.pups) do
+		R.release(p)
+	end
+	if self.arena_ids then
+		for _, id in pairs(self.arena_ids) do
+			go.delete(id)
+		end
+	end
+	for i = #self.crates, 1, -1 do
+		self.crates[i] = nil
+	end
+	self.arena_k = k
+	self.arena = Arenas.list[k]
+	self.ctx.arena = self.arena
+	self.arena_ids = collectionfactory.create("#arena_" .. self.arena.id)
+	self.arena_wait = true
+	S.arena = self.arena.id
 end
 
 local function reset_crates(self)
@@ -178,15 +221,47 @@ end
 local function start_round(self)
 	S.fast = false
 	S.round = S.round + 1
-	reset_round(self)
+	load_arena(self, pick_arena(self))
 	self.phase = "intro"
 	self.phase_t = 0
 	S.phase = self.mode and "intro" or "menu"
 	if self.mode then
-		banner(i18n.t("round", S.round), i18n.t("ready"), C.ROUND_INTRO - 0.3, true)
+		banner(i18n.t("round", S.round), i18n.t("arena_" .. self.arena.id), C.ROUND_INTRO - 0.3, true)
 		audio.play("round")
 	end
 	publish_fighters(self)
+end
+
+-- The new arena's bodies exist: remember the crates, put everyone on the spawns.
+local function bind_arena(self)
+	local found = {}
+	for i = 1, self.arena.crates do
+		local id = self.arena_ids[hash("/crate" .. i)]
+		assert(id, "arena " .. self.arena.id .. " has no crate" .. i)
+		local ok, b = pcall(bullet3d.get_rigid_body, msg.url(nil, id, "co"))
+		if not ok or not b then
+			return false
+		end
+		found[i] = b
+	end
+	self.crate_spawn = {}
+	for i, b in ipairs(found) do
+		self.crates[i] = b
+		self.crate_spawn[i] = {
+			pos = bullet3d.collision_object.get_position(b),
+			rot = bullet3d.collision_object.get_rotation(b),
+		}
+	end
+	if found[1] and not self.prop_bits then
+		-- standing on a crate counts as ground
+		self.prop_bits = bullet3d.collision_object.get_collision_filter_group(found[1])
+		for _, p in ipairs(self.pups) do
+			p.ground_bits = bit.bor(self.ground_bits, self.prop_bits)
+		end
+	end
+	self.arena_wait = false
+	reset_round(self)
+	return true
 end
 
 local function start_match(self, mode)
@@ -372,7 +447,7 @@ local function net_loop_step(self)
 end
 
 local function capture_world(self, tick)
-	local snap = { tick = tick, phase = S.phase, timer = S.timer, round = S.round, sudden = self.sudden, puppets = {}, crates = {} }
+	local snap = { tick = tick, phase = S.phase, timer = S.timer, round = S.round, sudden = self.sudden, arena = self.arena_k, puppets = {}, crates = {} }
 	for i = 1, 4 do
 		snap.puppets[i] = R.capture(self.pups[i])
 	end
@@ -552,19 +627,12 @@ local function setup(self)
 	self.world = bullet3d.get_world()
 	bullet3d.world.set_gravity(self.world, vmath.vector3(0, -C.GRAVITY, 0))
 
-	local roof = bullet3d.get_collision_object("/roof_co#co")
-	local bits = bullet3d.collision_object.get_collision_filter_group(roof)
+	-- ground probes see the floor ("ground"); the crates' group is added once an arena is bound
+	local street = bullet3d.get_collision_object("/street_co#co")
+	local bits = bullet3d.collision_object.get_collision_filter_group(street)
+	self.ground_bits = bits
 	self.crates = {}
 	self.crate_spawn = {}
-	for i = 1, arena.crates do
-		local b = bullet3d.get_rigid_body("/crate" .. i .. "#co")
-		self.crates[i] = b
-		self.crate_spawn[i] = {
-			pos = bullet3d.collision_object.get_position(b),
-			rot = bullet3d.collision_object.get_rotation(b),
-		}
-		bits = bit.bor(bits, bullet3d.collision_object.get_collision_filter_group(b))
-	end
 
 	self.pups = {}
 	for i = 1, 4 do
@@ -611,6 +679,14 @@ local function setup(self)
 		self.online = { role = role, code = url_param("code"), phase = "loading" }
 	end
 	self.seed = 20261209
+	self.arena_seed = os.time() % 2147483646 + 1
+	-- test hook: --config=rr.arena=site plays one arena only
+	local want = sys.get_config_string("rr.arena", "")
+	for k, a in ipairs(Arenas.list) do
+		if a.id == want then
+			self.arena_forced = k
+		end
+	end
 	self.puffs = make_pool("#puff", 28)
 	self.sparks = make_pool("#spark", 8)
 	self.stars = {}
@@ -642,6 +718,9 @@ function fixed_update(self, dt)
 		setup(self)
 	end
 	if dt <= 0 then
+		return
+	end
+	if self.arena_wait and not bind_arena(self) then
 		return
 	end
 	audio.tick(dt)

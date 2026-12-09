@@ -20,7 +20,7 @@ local function eq(a, b, msg)
 	end
 end
 
-for _, file in ipairs({ "tests.test_rng", "tests.test_i18n", "tests.test_data", "tests.test_net" }) do
+for _, file in ipairs({ "tests.test_rng", "tests.test_i18n", "tests.test_data", "tests.test_arena", "tests.test_net" }) do
 	require(file)(test, eq)
 end
 

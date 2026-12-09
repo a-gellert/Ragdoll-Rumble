@@ -232,7 +232,11 @@ function Client:sample(tick)
 	end
 	local t = (tick - a.tick) / (b.tick - a.tick)
 	local near = t < 0.5 and a or b
-	local out = { tick = tick, phase = near.phase, timer = near.timer, round = near.round, sudden = near.sudden, puppets = {}, crates = {} }
+	if a.arena ~= b.arena then
+		-- a new round on another arena: nothing to blend between
+		a, b, t = near, near, 0
+	end
+	local out = { tick = tick, phase = near.phase, timer = near.timer, round = near.round, sudden = near.sudden, arena = near.arena, puppets = {}, crates = {} }
 	for i, pa in ipairs(a.puppets) do
 		local pb = b.puppets[i] or pa
 		local pn = t < 0.5 and pa or pb

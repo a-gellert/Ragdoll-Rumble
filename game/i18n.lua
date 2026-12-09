@@ -40,6 +40,10 @@ local STR = {
 		status_out = "ВЫБЫЛ",
 		status_held = "В ЗАХВАТЕ",
 		ko = "НОКАУТ",
+		arena_roof = "КРЫША",
+		arena_site = "СТРОЙКА",
+		arena_twin = "ДВА ДОМА",
+		arena_pad = "ВЕРТОЛЁТКА",
 		wins = "Победы до %d",
 	},
 	en = {
@@ -79,6 +83,10 @@ local STR = {
 		status_out = "OUT",
 		status_held = "GRABBED",
 		ko = "KO",
+		arena_roof = "ROOFTOP",
+		arena_site = "BUILDING SITE",
+		arena_twin = "TWIN ROOFS",
+		arena_pad = "HELIPAD",
 		wins = "First to %d",
 	},
 }

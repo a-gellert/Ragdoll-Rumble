@@ -38,4 +38,4 @@ max_count = 512
 [project]
 title = Ragdoll Rumble
 bundle_resources = /bundle_res
-version = 0.3.0
+version = 0.4.0

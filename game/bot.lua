@@ -1,23 +1,19 @@
 -- CPU fighter: chase, punch, grab the dazed, carry them to the edge, throw.
 -- Output is a command per step, exactly like a keyboard or a remote peer.
 -- Uses its own seeded RNG so a match replays the same way for the same seed.
-local C = require "game.config"
+-- The arena (ctx.arena) says where the floor is; game/nav.lua finds drops and
+-- the way round holes and across bridges.
 local R = require "game.ragdoll"
-local arena = require "game.arena"
 local rng = require "game.rng"
 local Cmd = require "game.command"
+local Nav = require "game.nav"
 
 local M = {}
 
-local HX, HZ = arena.roof.hx, arena.roof.hz
-
-local function edge_info(pos)
-	-- distance to the nearest roof edge and the outward direction there
-	local dx, dz = HX - math.abs(pos.x), HZ - math.abs(pos.z)
-	if dx < dz then
-		return dx, vmath.vector3(pos.x >= 0 and 1 or -1, 0, 0)
-	end
-	return dz, vmath.vector3(0, 0, pos.z >= 0 and 1 or -1)
+local function edge_info(a, pos)
+	-- distance to the nearest drop and the outward direction there
+	local d, x, z = Nav.edge(a, pos.x, pos.z)
+	return d, vmath.vector3(x, 0, z)
 end
 
 function M.new(p, seed, skill)
@@ -97,7 +93,7 @@ function M.update(b, dt, ctx, cmd)
 	-- carrying someone: walk to the nearest edge and throw them off
 	if p.grab then
 		b.carry_t = b.carry_t + dt
-		local edge, out = edge_info(pos)
+		local edge, out = edge_info(ctx.arena, pos)
 		move = out * 0.9
 		if edge < 2.4 or b.carry_t > 1.3 then
 			face = out
@@ -113,6 +109,7 @@ function M.update(b, dt, ctx, cmd)
 	if b.think <= 0 or not b.target or not R.active(b.target) or b.target.held_by then
 		b.target = pick_target(b, ctx.all)
 		b.think = b.rng:range(0.6, 1.4)
+		b.nav_t = 0
 		b.strafe = b.rng:next() < 0.5 and -1 or 1
 	end
 	local q = b.target
@@ -120,25 +117,50 @@ function M.update(b, dt, ctx, cmd)
 		return finish()
 	end
 
-	local d = R.pos(q) - pos
+	local a = ctx.arena
+	local tq = R.pos(q)
+	local d = tq - pos
 	d.y = 0
 	local dist = vmath.length(d)
 	local dir = dist > 1e-3 and d / dist or p.fwd
 	local side = vmath.vector3(-dir.z, 0, dir.x) * b.strafe
 
-	if dist > 1.35 then
+	-- the way to the target: straight, or round a hole / over a bridge.
+	-- The path search is the costly part: redo it 5 times a second or at the waypoint.
+	b.nav_t = (b.nav_t or 0) - dt
+	if b.nav_t <= 0 or (b.wx and vmath.length(vmath.vector3(b.wx - pos.x, 0, b.wz - pos.z)) < 0.5) then
+		b.nav_t = 0.2
+		local wx, wz = Nav.next_point(a, pos.x, pos.z, tq.x, tq.z)
+		if wx and (math.abs(wx - tq.x) > 1e-3 or math.abs(wz - tq.z) > 1e-3) then
+			b.wx, b.wz = wx, wz
+		else
+			b.wx, b.wz = nil, nil
+		end
+	end
+	local wx, wz = b.wx, b.wz
+	local detour = wx ~= nil
+	if detour then
+		local w = vmath.vector3(wx - pos.x, 0, wz - pos.z)
+		local wl = vmath.length(w)
+		move = wl > 1e-3 and w / wl or dir
+	elseif dist > 1.35 then
 		move = dir + side * 0.25
 	else
 		move = side * 0.35
 		face = dir
 	end
 
-	-- never walk off the roof on purpose
-	local edge, out = edge_info(pos)
-	if edge < 1.6 then
-		local push = vmath.dot(move, out)
-		if push > 0 then
-			move = move - out * (push + 0.6)
+	-- never walk off on purpose: look a step ahead (not past the next waypoint)
+	local ml = vmath.length(move)
+	if ml > 1e-3 then
+		local ahead = detour and math.min(1.0, vmath.length(vmath.vector3(wx - pos.x, 0, wz - pos.z))) or 1.0
+		local look = pos + move / ml * ahead
+		if not Nav.walkable(a, look.x, look.z) then
+			local _, out = edge_info(a, pos)
+			local push = vmath.dot(move, out)
+			if push > 0 then
+				move = move - out * (push + 0.6)
+			end
 		end
 	end
 
@@ -150,7 +172,7 @@ function M.update(b, dt, ctx, cmd)
 			b.kick_t = nil
 			press(Cmd.PUNCH)
 		end
-	elseif dist > 2.0 and dist < 3.0 and b.attack_t <= 0 and b.rng:next() < 0.02 * b.skill then
+	elseif not detour and dist > 2.0 and dist < 3.0 and b.attack_t <= 0 and b.rng:next() < 0.02 * b.skill then
 		press(Cmd.JUMP)
 		b.kick_t = 0.16
 		b.attack_t = 1.2

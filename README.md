@@ -62,11 +62,16 @@ at 2.2× speed.
   within 0.85 m of the hand with a real `point_to_point` joint. The held
   puppet goes limp and wriggles free after 1.4 s. **Throw** sends it at
   9.5 m/s forward + 5.5 m/s up; a thrown puppet stays knocked out briefly.
-- **Out**: a puppet with no roof under its feet for 0.3 s goes limp and
+- **Out**: a puppet with no floor under its feet for 0.3 s goes limp and
   falls; below y = −5 it is out of the round.
+- **Arenas**: every round is played on a random arena, never the same one
+  twice in a row: Rooftop, Building site (open shaft with a plank across),
+  Twin roofs (a gap with two narrow bridges), Helipad (small, no parapet).
+  See [docs/features/arenas](docs/features/arenas/design.md).
 - Bots chase and strafe, punch, dropkick from mid range, grab dazed
   targets, carry them to the nearest edge and throw them off. Bots use a
-  seeded RNG instead of `math.random`.
+  seeded RNG instead of `math.random`. They walk round the shaft and over
+  the bridges (`game/nav.lua`) and throw their catch into the nearest drop.
 
 ## Online (in progress)
 
@@ -103,8 +108,10 @@ command per step and receive 20 Hz snapshots. Design:
 
 - `main/boot.collection`, `boot.script`: loads `main.collection` through a
   proxy; owns pause, KO slow motion and fast-forward via `set_time_step`.
-- `main/main.collection`: **generated** by `tools/gen_level.js` (roof,
-  props, crates, skyline, four puppets, camera, audio).
+- `main/main.collection`: **generated** by `tools/gen_level.js` (skyline,
+  street, four puppets, camera, audio, one collection factory per arena).
+- `main/arenas/*.collection`: **generated** arenas (floor, props, crates),
+  spawned by `game.script` at the start of every round.
 - `main/game.script`: director (modes, rounds, input, bots, effects,
   camera target).
 - `main/hud.gui`, `hud.gui_script`: HUD built from code (menu, fighter
@@ -116,7 +123,9 @@ command per step and receive 20 Hz snapshots. Design:
 - `game/command.lua`: one command per fighter per fixed step.
 - `game/bot.lua`: CPU fighter. `game/rng.lua`: Park-Miller RNG.
 - `game/config.lua`: all tuning numbers.
-- `game/arena.lua`: **generated** roof size, spawns and part layout.
+- `game/arena.lua`: **generated** arena list (spawns, floor rectangles,
+  bot waypoints) and the puppet part layout.
+- `game/nav.lua`: bot navigation over an arena (drops, detours, bridges).
 - `game/state.lua`: shared state between `game.script`, the HUD and boot.
 - `game/i18n.lua`: ru/en strings. `game/audio.lua`: rate-limited sounds.
 - `render/game.render_script`: shadow, sky, lit, outline, fx and GUI passes.
@@ -130,7 +139,7 @@ command per step and receive 20 Hz snapshots. Design:
 | `tools/build.ps1 [-Variant release]` | Bob build to `bundle/web` |
 | `tools/play.ps1` | serve the bundle on :8080 (builds if missing) |
 | `node tools/gen_assets.js` | palette, glTF meshes, UI textures + atlas |
-| `node tools/gen_level.js` | `main/main.collection`, fx objects, `game/arena.lua` |
+| `node tools/gen_level.js` | `main/main.collection`, `main/arenas/*.collection`, fx objects, `game/arena.lua` |
 | `node tools/gen_sfx.js` | WAV + `.sound` files + `main/audio.go` |
 | `node tools/gen_font.js` | `.font` files with the glyphs used by i18n |
 | `tools/test.ps1` | Lua unit tests in LuaJIT (`tests/`) |
@@ -141,9 +150,10 @@ command per step and receive 20 Hz snapshots. Design:
 Smoke steps: `wait:s`, `shot:name`, `key:Code`, `hold:Code,s`, `down:Code`,
 `up:Code`, `click:x,y`, `press:x,y` / `release:x,y`, `startcast:name`,
 `stopcast`. `-Cfg "rr.wins=1,rr.speed=2.5"` sets test hooks: `rr.wins`
-overrides the wins per match, `rr.speed` runs the whole game faster.
+overrides the wins per match, `rr.speed` runs the whole game faster,
+`rr.arena=site` (or `roof`, `twin`, `pad`) plays one arena only.
 
-Sizes (2026-12-09): release bundle 4.71 MB, debug 5.19 MB.
+Sizes (2026-12-09): release bundle 4.73 MB, debug 5.21 MB.
 
 ## Notes
 

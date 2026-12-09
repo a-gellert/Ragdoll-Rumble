@@ -5,14 +5,14 @@
 --   welcome  host -> client   reliable    seat the client controls (0 = spectator)
 --   match    host -> all      reliable    mode and the fighter roster
 --   input    client -> host   unreliable  seat, newest tick, last N commands (redundant)
---   snap     host -> all      unreliable  phase, timer, every puppet's state and bodies, crates
+--   snap     host -> all      unreliable  phase, timer, arena, every puppet's state and bodies, crates
 --   event    host -> all      reliable    hit / ko / out / round banners, for sound and fx
 local B = require "game.net.bytes"
 local Cmd = require "game.command"
 
 local M = {}
 
-M.VERSION = 1
+M.VERSION = 2     -- 2: snapshots carry the arena
 M.POS_SCALE = 256    -- 1/256 m steps, range +-128 m
 M.QUAT_SCALE = 32767
 M.MAX_INPUTS = 4     -- commands repeated in every input packet
@@ -122,7 +122,7 @@ end
 -- Bodies are skipped for puppets that are out or parked.
 function enc.snap(w, m)
 	w:u32(m.tick):u8(M.PHASE_ID[m.phase] or 1):u16(math.floor((m.timer or 0) * 10)):u8(m.round or 0)
-	w:u8(m.sudden and 1 or 0):u8(#m.puppets)
+	w:u8(m.sudden and 1 or 0):u8(m.arena or 0):u8(#m.puppets)
 	for _, p in ipairs(m.puppets) do
 		w:u8(M.STATE_ID[p.state] or 1):u8((p.daze or 0) * 255):u8((p.flash or 0) * 255)
 		local bodies = (p.state == "out" or p.state == "off") and {} or p.bodies
@@ -143,6 +143,7 @@ function dec.snap(r, m)
 	m.timer = r:u16() / 10
 	m.round = r:u8()
 	m.sudden = r:u8() == 1
+	m.arena = r:u8()
 	m.puppets = {}
 	for i = 1, r:u8() do
 		local p = { state = M.STATES[r:u8()] or "off", daze = r:u8() / 255, flash = r:u8() / 255, bodies = {} }

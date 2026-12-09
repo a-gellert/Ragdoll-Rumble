@@ -85,7 +85,7 @@ return function(test, eq)
 
 	-- ---------------------------------------------------------------- proto
 	local function fake_snap(tick, x)
-		local snap = { tick = tick, phase = "fight", timer = 12.3, round = 2, sudden = true, puppets = {}, crates = {} }
+		local snap = { tick = tick, phase = "fight", timer = 12.3, round = 2, sudden = true, arena = 3, puppets = {}, crates = {} }
 		for i = 1, 4 do
 			local p = { state = i == 4 and "out" or "stand", daze = 0.5, flash = 0, bodies = {} }
 			for k = 1, 8 do
@@ -111,6 +111,7 @@ return function(test, eq)
 		near(m.timer, 12.3, 0.1)
 		eq(m.round, 2)
 		eq(m.sudden, true)
+		eq(m.arena, 3)
 		eq(#m.puppets, 4)
 		eq(#m.puppets[4].bodies, 0, "an out puppet sends no bodies")
 		eq(#m.crates, 5)

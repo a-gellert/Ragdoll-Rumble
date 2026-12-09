@@ -430,7 +430,7 @@ function writeUi() {
   fs.writeFileSync(path.join(ROOT, "assets", "ui.atlas"), atlas);
 }
 
-const BLOCKS = ["tar", "tar_l", "concrete", "concrete_l", "brick", "metal", "metal_d", "dark", "glass", "yellow", "wood"];
+const BLOCKS = ["tar", "tar_l", "concrete", "concrete_l", "brick", "metal", "metal_d", "dark", "glass", "yellow", "wood", "white", "orange", "red"];
 
 function main() {
   const preview = process.argv.includes("--preview") ? process.argv[process.argv.indexOf("--preview") + 1] : null;

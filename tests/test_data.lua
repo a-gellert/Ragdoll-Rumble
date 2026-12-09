@@ -10,10 +10,13 @@ return function(test, eq)
 		end
 	end
 
-	test("four spawns inside the roof, away from the edge", function()
-		eq(#arena.spawns, 4)
-		for _, s in ipairs(arena.spawns) do
-			assert(math.abs(s.x) < arena.roof.hx - 1.5 and math.abs(s.z) < arena.roof.hz - 1.5, "spawn too close to the edge")
+	test("four arenas, each with an i18n name", function()
+		local i18n = require "game.i18n"
+		eq(#arena.list, 4)
+		for _, a in ipairs(arena.list) do
+			for _, lang in ipairs({ "ru", "en" }) do
+				assert(i18n.STR[lang]["arena_" .. a.id], "no " .. lang .. " name for arena " .. a.id)
+			end
 		end
 	end)
 
